@@ -112,7 +112,22 @@ class DefaultAppRegistrationService implements AppRegistrationService{
             return false
         }
 
-        return validatePasswordsMatch(app, password)
+        if (!validatePasswordsMatch(app, password)) {
+            return false
+        }
+        upgradeLegacyHash(app, password)
+        return true
+    }
+
+    private void upgradeLegacyHash(App app, String secret) {
+        if (!HashUtils.needsRehash(new SaltedPassword(app.salt, app.clientSecret))) {
+            return
+        }
+        try {
+            repository.update(app.id, setPasswordAndSalt(app, secret))
+        } catch (Exception e) {
+            log.error("Unable to upgrade the secret hash for app ${app.id}: ${e.message}")
+        }
     }
 
     private App getAppFromRequest(TokenRequest tokenRequest, String identifier) {

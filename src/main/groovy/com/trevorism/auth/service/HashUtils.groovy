@@ -16,6 +16,7 @@ class HashUtils {
     public static final String SHA1_PRNG = "SHA1PRNG"
     static final String PBKDF2_SCHEME = "pbkdf2_sha512"
     static final int PBKDF2_ITERATIONS = 210_000
+    private static final String CURRENT_HASH_PREFIX = "${PBKDF2_SCHEME}\$${PBKDF2_ITERATIONS}\$"
     private static final String PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA512"
     private static final int PBKDF2_KEY_BITS = 256
     private static final int RAW_SECRET_BYTES = 24
@@ -30,13 +31,12 @@ class HashUtils {
 
     static SaltedPassword createPasswordAndSalt(String rawPassword) {
         byte[] saltBytes = createSalt()
-        new SaltedPassword(Encoders.BASE64.encode(saltBytes), Encoders.BASE64.encode(sha512(saltBytes, rawPassword)))
+        byte[] hashed = pbkdf2(rawPassword, saltBytes, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
+        new SaltedPassword(Encoders.BASE64.encode(saltBytes), "${CURRENT_HASH_PREFIX}${Encoders.BASE64.encode(hashed)}")
     }
 
-    static SaltedPassword createPbkdf2PasswordAndSalt(String rawPassword) {
-        byte[] saltBytes = createSalt()
-        byte[] hashed = pbkdf2(rawPassword, saltBytes, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
-        new SaltedPassword(Encoders.BASE64.encode(saltBytes), "${PBKDF2_SCHEME}\$${PBKDF2_ITERATIONS}\$${Encoders.BASE64.encode(hashed)}")
+    static boolean needsRehash(SaltedPassword saltedPassword) {
+        return !saltedPassword.password.startsWith(CURRENT_HASH_PREFIX)
     }
 
     static String generateRawSecret() {

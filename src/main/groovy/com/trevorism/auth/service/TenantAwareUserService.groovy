@@ -113,7 +113,23 @@ class TenantAwareUserService implements TenantUserService {
             return false
         }
 
-        return validatePasswordsMatch(user, password)
+        if (!validatePasswordsMatch(user, password)) {
+            return false
+        }
+        upgradeLegacyHash(repository, user, password)
+        return true
+    }
+
+    private static void upgradeLegacyHash(Repository<User> repository, User user, String password) {
+        if (!HashUtils.needsRehash(new SaltedPassword(user.salt, user.password))) {
+            return
+        }
+        try {
+            user.password = password
+            repository.update(user.id, setPasswordAndSalt(user))
+        } catch (Exception e) {
+            log.error("Unable to upgrade the password hash for user ${user.id}: ${e.message}")
+        }
     }
 
     @Override
