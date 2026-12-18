@@ -1,3 +1,8 @@
+## 3.13.0
+
+Keep internal tokens inside the caller's tenant: an app in a tenant gets internal tokens only for that tenant, and a
+request naming another tenant is refused. Callers outside any tenant may still name any tenant.
+
 ## 3.12.0
 
 Honor autoRegister and permissions on a tenant registration only from a caller who could activate users in that

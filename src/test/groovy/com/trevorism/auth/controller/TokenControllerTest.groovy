@@ -77,6 +77,48 @@ class TokenControllerTest {
     }
 
     @Test
+    void testCreateInternalTokenOutsideAnyTenantMayNameAnyTenant() {
+        assert "tenant2" == tenantIssuedFor(new InternalTokenRequest(subject: "sub", tenantId: "tenant2"), systemCaller(null))
+    }
+
+    @Test
+    void testCreateInternalTokenOutsideAnyTenantWithoutTenantStaysOutsideTenants() {
+        assert null == tenantIssuedFor(new InternalTokenRequest(subject: "sub"), systemCaller(null))
+    }
+
+    @Test
+    void testCreateInternalTokenInTenantForItsOwnTenant() {
+        assert "tenant1" == tenantIssuedFor(new InternalTokenRequest(subject: "sub", tenantId: "tenant1"), systemCaller("tenant1"))
+    }
+
+    @Test
+    void testCreateInternalTokenInTenantWithoutTenantStaysInItsTenant() {
+        assert "tenant1" == tenantIssuedFor(new InternalTokenRequest(subject: "sub"), systemCaller("tenant1"))
+    }
+
+    @Test
+    void testCreateInternalTokenInTenantForAnotherTenantIsRefused() {
+        boolean issued = false
+        TokenController tokenController = new TokenController()
+        tokenController.tokenService = [issueInternalToken: { identity, audience, tenantId -> issued = true; FAKE_TOKEN }] as TokenService
+        assertThrows(AuthException, () -> tokenController.createInternalToken(new InternalTokenRequest(subject: "sub", tenantId: "tenant2"), systemCaller("tenant1")))
+        assert !issued
+    }
+
+    private static String tenantIssuedFor(InternalTokenRequest request, Authentication caller) {
+        String issuedTenant = "not issued"
+        TokenController tokenController = new TokenController()
+        tokenController.tokenService = [issueInternalToken: { identity, audience, tenantId -> issuedTenant = tenantId; FAKE_TOKEN }] as TokenService
+        assert FAKE_TOKEN == tokenController.createInternalToken(request, caller)
+        return issuedTenant
+    }
+
+    private static Authentication systemCaller(String tenant) {
+        Map attributes = tenant ? [id: "app1", tenant: tenant] : [id: "app1"]
+        return [getRoles: { -> [Roles.SYSTEM] }, getAttributes: { -> attributes }] as Authentication
+    }
+
+    @Test
     void testCreateHandoffCodeUsesBearerToken() {
         TokenController tokenController = new TokenController()
         Map captured = [:]

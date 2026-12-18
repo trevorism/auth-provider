@@ -26,3 +26,25 @@ Feature: Adding a new tenant application
     When a client secret is requested to be updated for the registered app
     Then a client secret is successfully updated for the app
     And the app is cleaned up afterwards
+
+  Scenario: A tenant app cannot get an internal token for another tenant
+    Given the auth application is alive
+    And the auth test tenant is registered
+    And an auth test tenant admin user is registered
+    And an app is registered with a clientId
+    And a client secret is requested for the registered app
+    And the registered app obtains a token
+    When the registered app requests an internal token for another tenant
+    Then the internal token is refused
+    And the app is cleaned up afterwards
+
+  Scenario: A tenant app gets internal tokens only for its own tenant
+    Given the auth application is alive
+    And the auth test tenant is registered
+    And an auth test tenant admin user is registered
+    And an app is registered with a clientId
+    And a client secret is requested for the registered app
+    And the registered app obtains a token
+    When the registered app requests an internal token without naming a tenant
+    Then the internal token is for the tenant of the app
+    And the app is cleaned up afterwards

@@ -1,15 +1,20 @@
 package com.trevorism.gcloud
 
 import com.trevorism.auth.model.App
+import com.trevorism.auth.model.InternalTokenRequest
+import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
 import com.trevorism.http.HttpClient
 import com.trevorism.http.JsonHttpClient
+import com.trevorism.http.util.InvalidRequestException
 import com.trevorism.https.AppClientSecureHttpClient
 import com.trevorism.https.SecureHttpClient
 import com.trevorism.util.AdminUserSecureHttpClient
 import com.trevorism.util.DecryptionRequest
 import com.trevorism.util.Tenant
 import com.trevorism.util.TestContext
+
+import java.util.zip.GZIPInputStream
 
 this.metaClass.mixin(io.cucumber.groovy.Hooks)
 this.metaClass.mixin(io.cucumber.groovy.EN)
@@ -19,6 +24,9 @@ SecureHttpClient appClientSecureHttpClient = new AppClientSecureHttpClient()
 App createdApp
 String clientSecret
 String clientSecret2
+String tenantAppToken
+String internalToken
+int internalTokenRefusalStatus
 String baseUrl = System.getenv("ACCEPTANCE_BASE_URL") ?: "https://auth.trevorism.com"
 
 Given(/the auth test tenant is registered/) { ->
@@ -80,4 +88,36 @@ When(/a client secret is requested to be updated for the registered app/) { ->
 Then(/a client secret is successfully updated for the app/) { ->
     assert clientSecret2
     assert clientSecret != clientSecret2
+}
+
+Given(/the registered app obtains a token/) { ->
+    TokenRequest tokenRequest = new TokenRequest(id: createdApp.clientId, password: clientSecret,
+            tenantGuid: TestContext.testTenant.guid, type: TokenRequest.APP_TYPE)
+    tenantAppToken = httpClient.post("${baseUrl}/token", TestContext.gson.toJson(tokenRequest))
+    assert tenantAppToken
+}
+
+When(/the registered app requests an internal token for another tenant/) { ->
+    InternalTokenRequest internalTokenRequest = new InternalTokenRequest(subject: "zz_internal", tenantId: UUID.randomUUID().toString())
+    try {
+        httpClient.post("${baseUrl}/token/internal", TestContext.gson.toJson(internalTokenRequest), ["Authorization": "Bearer ${tenantAppToken}".toString()])
+    } catch (InvalidRequestException e) {
+        internalTokenRefusalStatus = e.statusCode
+    }
+}
+
+Then(/the internal token is refused/) { ->
+    assert internalTokenRefusalStatus == 400
+}
+
+When(/the registered app requests an internal token without naming a tenant/) { ->
+    InternalTokenRequest internalTokenRequest = new InternalTokenRequest(subject: "zz_internal")
+    internalToken = httpClient.post("${baseUrl}/token/internal", TestContext.gson.toJson(internalTokenRequest), ["Authorization": "Bearer ${tenantAppToken}".toString()]).value
+}
+
+Then(/the internal token is for the tenant of the app/) { ->
+    byte[] compressedClaims = Base64.urlDecoder.decode(internalToken.tokenize(".")[1])
+    Map claims = TestContext.gson.fromJson(new GZIPInputStream(new ByteArrayInputStream(compressedClaims)).text, Map)
+    assert claims.role == "internal"
+    assert claims.tenant == TestContext.testTenant.guid
 }
