@@ -67,8 +67,9 @@ class TokenController {
         if (!internalTokenRequest.subject) {
             throw new AuthException("Unable to issue token, missing subject")
         }
+        String tenantId = tenantForInternalToken(authentication, internalTokenRequest.tenantId)
         Identity identity = createIdentityFromInternalTokenRequest(authentication, internalTokenRequest)
-        tokenService.issueInternalToken(identity, internalTokenRequest.getAudience(), internalTokenRequest.tenantId)
+        tokenService.issueInternalToken(identity, internalTokenRequest.getAudience(), tenantId)
     }
 
     @Tag(name = "Token Operations")
@@ -128,6 +129,18 @@ class TokenController {
             return authorization.substring(SecurityConstants.Http.BEARER_PREFIX.length())
         }
         return request.cookies.get(SecurityConstants.Http.SESSION_COOKIE)?.value
+    }
+
+    private static String tenantForInternalToken(Authentication authentication, String requestedTenant) {
+        String callerTenant = authentication.getAttributes().get("tenant")
+        if (!callerTenant) {
+            return requestedTenant
+        }
+        if (requestedTenant && requestedTenant != callerTenant) {
+            log.warn("Refused an internal token for tenant ${requestedTenant} to a caller in tenant ${callerTenant}")
+            throw new AuthException("Unable to issue an internal token for another tenant")
+        }
+        return callerTenant
     }
 
     private static Identity createIdentityFromInternalTokenRequest(authentication, internalTokenRequest) {
