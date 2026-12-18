@@ -205,6 +205,17 @@ class TenantAwareUserService implements TenantUserService {
         return getUserByUsername(repository, tokenRequest.id)
     }
 
+    @Override
+    Identity getIdentityByEmail(String tenantGuid, String email) {
+        try {
+            List<User> matches = createUserRepository(tenantGuid, null).filter(new SimpleFilter("email", FilterConstants.OPERATOR_EQUAL, email.toLowerCase()))
+            return matches?.size() == 1 ? matches[0] : null
+        } catch (Exception e) {
+            log.error("Unable to look up a user by email in tenant ${tenantGuid}: ${e.message}")
+            return null
+        }
+    }
+
     private static void validateActivationRequest(Authentication authentication, ActivationRequest activationRequest) {
         String role = authentication.getRoles().first().toString()
         if (activationRequest.isAdmin && !isAuthorizedToGrantAdmin(role, activationRequest.tenantGuid)) {

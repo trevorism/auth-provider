@@ -28,6 +28,29 @@ import static org.junit.jupiter.api.Assertions.assertThrows
 class TenantAwareUserServiceTest {
 
     @Test
+    void testGetIdentityByEmailFindsTheSingleMatchInTheTenant() {
+        Map factoryArgs = [:]
+        User alice = new User(username: "alice", email: "alice@trevorism.com")
+        def service = buildServiceWith(repositoryOf([alice, new User(username: "bob", email: "bob@trevorism.com")]), new RecordingEmailer(), factoryArgs)
+
+        assert service.getIdentityByEmail("t1", "Alice@Trevorism.com").is(alice)
+        assert factoryArgs.tenantGuid == "t1"
+    }
+
+    @Test
+    void testGetIdentityByEmailWithoutMatchReturnsNull() {
+        def service = buildServiceWith(repositoryOf([new User(username: "bob", email: "bob@trevorism.com")]))
+        assert !service.getIdentityByEmail("t1", "alice@trevorism.com")
+    }
+
+    @Test
+    void testGetIdentityByEmailSharedByTwoAccountsReturnsNull() {
+        def service = buildServiceWith(repositoryOf([new User(username: "alice", email: "alice@trevorism.com"),
+                                                     new User(username: "alice2", email: "alice@trevorism.com")]))
+        assert !service.getIdentityByEmail("t1", "alice@trevorism.com")
+    }
+
+    @Test
     void testValidateCredentialsNullRequest() {
         assert !buildService().validateCredentials(null)
     }
@@ -639,7 +662,7 @@ class TenantAwareUserServiceTest {
         return [
                 list  : { users },
                 get   : { String id -> users.find { it.id == id } },
-                filter: { SimpleFilter f -> users.findAll { it.username == f.value } },
+                filter: { SimpleFilter f -> users.findAll { it[f.field] == f.value } },
                 create: { User user ->
                     recorder.created = snapshot(user)
                     return user

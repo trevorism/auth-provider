@@ -195,26 +195,29 @@ class AccessTokenService implements TokenService {
 
     @Override
     String issueTokenFromOauthProvider(SupportedOauth2Provider provider, Jws<Claims> claims, String tenantId) {
-        Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
-        String email = claims.payload.get("email", String)
-        String name = claims.payload.get("name", String)
-        String originIssuer = claims.payload.get("iss", String)
-        String role = "Oauth2"
-        String permissions = "R"
-        Map claimsMap = ["name": name, "originIssuer": originIssuer, "email": email, "role": role, "permissions": permissions, provider: provider.name()]
-        if (tenantId) {
-            claimsMap.put("tenant", tenantId)
+        String email = verifiedEmail(provider, claims.payload)
+        Identity identity = tenantUserService.getIdentityByEmail(tenantId, email)
+        if (!canSignIn(identity)) {
+            log.warn("Refused a ${provider} sign in for tenant ${tenantId}: no single active account matches its email")
+            throw new AuthException("Unable to issue token, no active account matches this sign in")
         }
+        log.info("Issuing token for ${identity.id} from a ${provider} sign in")
+        return issueToken(identity, null)
+    }
 
-        return Jwts.builder().subject(email)
-                .issuer("https://trevorism.com")
-                .issuedAt(new Date())
-                .expiration(Date.from(Instant.now().plusSeconds(FIFTEEN_MINUTES_IN_SECONDS)))
-                .audience().add("trevorism.com").and()
-                .claims(claimsMap)
-                .signWith(key)
-                .compressWith(Jwts.ZIP.GZIP)
-                .compact()
+    private static boolean canSignIn(Identity identity) {
+        return identity?.active && identity.dateExpired && !HashUtils.isExpired(identity.dateExpired)
+    }
+
+    private static String verifiedEmail(SupportedOauth2Provider provider, Claims claims) {
+        String email = claims.get("email", String)
+        if (!email) {
+            throw new AuthException("Unable to issue token, the sign in carries no email")
+        }
+        if (provider == SupportedOauth2Provider.Google && String.valueOf(claims.get("email_verified")) != "true") {
+            throw new AuthException("Unable to issue token, the sign in email is not verified")
+        }
+        return email.toLowerCase()
     }
 
     private static String getTypeForIdentity(Identity identity) {
