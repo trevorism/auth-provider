@@ -1,3 +1,8 @@
+## 3.15.0
+
+Verify PBKDF2-SHA512 password hashes alongside the existing SHA-512 ones, compare hashes in constant time, and generate
+app secrets and temporary passwords as 192-bit random strings. New hashes are still written in the existing format.
+
 ## 3.14.0
 
 A Google or Microsoft sign-in now reaches only an existing active account whose email matches it, and receives that
