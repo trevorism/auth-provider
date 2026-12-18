@@ -33,11 +33,15 @@ class TenantAwareUserService implements TenantUserService {
     TenantTokenSecureHttpClientProvider generateTokenSecureHttpClientProvider
 
     @Override
-    User registerUser(RegistrationRequest request) {
+    User registerUser(RegistrationRequest request, Authentication authentication) {
+        if (request?.tenantGuid && !tenantExists(request.tenantGuid)) {
+            log.warn("Registration named an unknown tenant: ${request.tenantGuid}")
+            throw new AuthException("Unable to register user")
+        }
         Repository<User> repository = createUserRepository(request.tenantGuid, request.audience)
         validateRegistration(repository, request)
 
-        User user = createDefaultUserFromRegistrationRequest(request)
+        User user = createDefaultUserFromRegistrationRequest(request, callerAdministersTenant(authentication, request.tenantGuid))
         User createdUser = repository.create(user)
 
         if (!request.doNotNotifySiteAdminOfRegistration) {
@@ -149,6 +153,33 @@ class TenantAwareUserService implements TenantUserService {
         return cleanUser(repository.update(toUpdate.id, toUpdate))
     }
 
+    protected Repository<Tenant> createTenantRepository() {
+        return new FastDatastoreRepository<>(Tenant, generateTokenSecureHttpClientProvider.getSecureHttpClient(null, null))
+    }
+
+    private boolean tenantExists(String tenantGuid) {
+        try {
+            return createTenantRepository()
+                    .filter(new SimpleFilter("guid", FilterConstants.OPERATOR_EQUAL, tenantGuid))
+                    .any { it.guid == tenantGuid }
+        } catch (Exception e) {
+            log.error("Unable to look up tenant ${tenantGuid}: ${e.message}")
+            return false
+        }
+    }
+
+    private static boolean callerAdministersTenant(Authentication authentication, String tenantGuid) {
+        if (!authentication?.roles) {
+            return false
+        }
+        String role = authentication.roles.first().toString()
+        String callerTenant = authentication.attributes.get("tenant")
+        if (role == Roles.TENANT_ADMIN) {
+            return callerTenant == tenantGuid
+        }
+        return role in [Roles.ADMIN, Roles.SYSTEM] && (!callerTenant || callerTenant == tenantGuid)
+    }
+
     protected Repository<User> createUserRepository(String tenantGuid, String audience) {
         return new FastDatastoreRepository<>(User, generateTokenSecureHttpClientProvider.getSecureHttpClient(tenantGuid, audience))
     }
@@ -197,11 +228,14 @@ class TenantAwareUserService implements TenantUserService {
         return HashUtils.validatePasswordsMatch(sp, password)
     }
 
-    private static User createDefaultUserFromRegistrationRequest(RegistrationRequest request) {
+    private static User createDefaultUserFromRegistrationRequest(RegistrationRequest request, boolean callerAdministersTenant) {
         User user = request.toUser()
 
         if (!request.tenantGuid) {
             setUserRegistrationDefaultsForDefaultTenant(user)
+        } else if (!callerAdministersTenant) {
+            user.active = false
+            user.permissions = null
         }
 
         user.dateCreated = new Date()

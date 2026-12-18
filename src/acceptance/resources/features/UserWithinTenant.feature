@@ -18,3 +18,17 @@ Feature: Adding a new tenant users
     Then a token is successfully obtained
     And the token is well formed
     And the user is cleaned up afterwards
+
+  Scenario: Registering without signing in cannot activate a tenant user
+    Given the auth application is alive
+    And the auth test tenant is registered
+    And an auth test tenant admin user is registered
+    When a user registers in the test tenant without signing in and asks to be active
+    Then the registered user is inactive without the permissions it asked for
+    And the registered user cannot get a token
+    And the anonymous registration is cleaned up afterwards
+
+  Scenario: A registration naming a tenant that does not exist is refused
+    Given the auth application is alive
+    When a user registers without signing in for a tenant that does not exist
+    Then the registration is refused

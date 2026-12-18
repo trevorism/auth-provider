@@ -12,7 +12,7 @@ import io.micronaut.security.authentication.Authentication
 
 interface TenantUserService {
 
-    User registerUser(RegistrationRequest request)
+    User registerUser(RegistrationRequest request, Authentication authentication)
     User forgotPassword(ForgotPasswordRequest forgotPasswordRequest)
     boolean activateUser(ActivationRequest activationRequest, Authentication authentication)
     boolean deactivateUser(ActivationRequest activationRequest, Authentication authentication)
