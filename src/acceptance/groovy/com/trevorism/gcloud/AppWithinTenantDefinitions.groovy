@@ -1,6 +1,7 @@
 package com.trevorism.gcloud
 
 import com.trevorism.auth.model.App
+import com.trevorism.auth.model.ForgotPasswordRequest
 import com.trevorism.auth.model.InternalTokenRequest
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
@@ -27,6 +28,8 @@ String clientSecret2
 String tenantAppToken
 String internalToken
 int internalTokenRefusalStatus
+boolean resetAccepted
+int resetRefusalStatus
 String baseUrl = System.getenv("ACCEPTANCE_BASE_URL") ?: "https://auth.trevorism.com"
 
 Given(/the auth test tenant is registered/) { ->
@@ -120,4 +123,37 @@ Then(/the internal token is for the tenant of the app/) { ->
     Map claims = TestContext.gson.fromJson(new GZIPInputStream(new ByteArrayInputStream(compressedClaims)).text, Map)
     assert claims.role == "internal"
     assert claims.tenant == TestContext.testTenant.guid
+}
+When(/a password reset is requested without a token/) { ->
+    resetAccepted = false
+    resetRefusalStatus = 0
+    String body = TestContext.gson.toJson(new ForgotPasswordRequest(username: "zz_nobody", tenantGuid: UUID.randomUUID().toString()))
+    try {
+        httpClient.post("${baseUrl}/user/reset", body)
+        resetAccepted = true
+    } catch (InvalidRequestException e) {
+        resetRefusalStatus = e.statusCode
+    }
+}
+
+When(/the internal token is used to reset the password of an unknown user in (its own|another) tenant/) { String whichTenant ->
+    resetAccepted = false
+    resetRefusalStatus = 0
+    String tenantGuid = whichTenant == "its own" ? TestContext.testTenant.guid : UUID.randomUUID().toString()
+    String body = TestContext.gson.toJson(new ForgotPasswordRequest(username: "zz_nobody", tenantGuid: tenantGuid))
+    try {
+        httpClient.post("${baseUrl}/user/reset", body, ["Authorization": "Bearer ${internalToken}".toString()])
+        resetAccepted = true
+    } catch (InvalidRequestException e) {
+        resetRefusalStatus = e.statusCode
+    }
+}
+
+Then(/the password reset is accepted/) { ->
+    assert resetAccepted
+}
+
+Then(/the password reset is refused with status (\d+)/) { int status ->
+    assert !resetAccepted
+    assert resetRefusalStatus == status
 }

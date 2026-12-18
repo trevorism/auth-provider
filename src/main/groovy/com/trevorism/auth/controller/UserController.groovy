@@ -1,5 +1,6 @@
 package com.trevorism.auth.controller
 
+import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.*
 import com.trevorism.auth.service.TenantAwareUserService
 import com.trevorism.auth.service.UserService
@@ -56,9 +57,14 @@ class UserController {
     }
 
     @Tag(name = "User Operations")
-    @Operation(summary = "Reset Password")
+    @Operation(summary = "Reset Password **Secure")
     @Post(value = "/reset", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
-    boolean resetPassword(@Body ForgotPasswordRequest forgotPasswordRequest) {
+    @Secure(value = Roles.SYSTEM, allowInternal = true)
+    boolean resetPassword(@Body ForgotPasswordRequest forgotPasswordRequest, Authentication authentication) {
+        String callerTenant = authentication.getAttributes().get("tenant")
+        if (callerTenant && callerTenant != forgotPasswordRequest.tenantGuid) {
+            throw new AuthException("Unable to reset a password in another tenant")
+        }
         try {
             tenantAwareUserService.forgotPassword(forgotPasswordRequest)
         } catch (Exception ignored) {
