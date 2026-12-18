@@ -136,7 +136,7 @@ When(/a password reset is requested without a token/) { ->
     }
 }
 
-When(/the internal token is used to reset the password of an unknown user in (its own|another) tenant/) { String whichTenant ->
+When(/^the internal token is used to reset the password of an unknown user in (its own|another) tenant$/) { String whichTenant ->
     resetAccepted = false
     resetRefusalStatus = 0
     String tenantGuid = whichTenant == "its own" ? TestContext.testTenant.guid : UUID.randomUUID().toString()
@@ -153,7 +153,7 @@ Then(/the password reset is accepted/) { ->
     assert resetAccepted
 }
 
-Then(/the password reset is refused with status (\d+)/) { int status ->
+Then(/^the password reset is refused with status (\d+)$/) { int status ->
     assert !resetAccepted
     assert resetRefusalStatus == status
 }
