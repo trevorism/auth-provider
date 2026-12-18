@@ -8,6 +8,7 @@ import com.trevorism.auth.model.ForgotPasswordRequest
 import com.trevorism.auth.model.PermissionsRequest
 import com.trevorism.auth.model.RegistrationRequest
 import com.trevorism.auth.model.SaltedPassword
+import com.trevorism.auth.model.Tenant
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
 import com.trevorism.data.Repository
@@ -44,25 +45,25 @@ class TenantAwareUserServiceTest {
     @Test
     void testRegisterUserMissingUsername() {
         def request = new RegistrationRequest(username: null, password: "secret1", email: "a@trevorism.com")
-        assertThrows(AuthException) { buildService().registerUser(request) }
+        assertThrows(AuthException) { buildService().registerUser(request, null) }
     }
 
     @Test
     void testRegisterUserShortUsername() {
         def request = new RegistrationRequest(username: "ab", password: "secret1", email: "a@trevorism.com")
-        assertThrows(AuthException) { buildService().registerUser(request) }
+        assertThrows(AuthException) { buildService().registerUser(request, null) }
     }
 
     @Test
     void testRegisterUserShortPassword() {
         def request = new RegistrationRequest(username: "alice", password: "short", email: "a@trevorism.com")
-        assertThrows(AuthException) { buildService().registerUser(request) }
+        assertThrows(AuthException) { buildService().registerUser(request, null) }
     }
 
     @Test
     void testRegisterUserInvalidEmail() {
         def request = new RegistrationRequest(username: "alice", password: "secret1", email: "not-an-email")
-        assertThrows(AuthException) { buildService().registerUser(request) }
+        assertThrows(AuthException) { buildService().registerUser(request, null) }
     }
 
     @Test
@@ -231,7 +232,7 @@ class TenantAwareUserServiceTest {
         def service = buildServiceWith(repositoryOf([], persisted))
 
         User result = service.registerUser(new RegistrationRequest(username: "Alice", password: "secret1",
-                email: "Alice@Trevorism.com", tenantGuid: "t1"))
+                email: "Alice@Trevorism.com", tenantGuid: "t1"), null)
 
         assert persisted.created.username == "alice"
         assert persisted.created.email == "alice@trevorism.com"
@@ -249,7 +250,7 @@ class TenantAwareUserServiceTest {
         def service = buildServiceWith(repositoryOf([], persisted))
 
         service.registerUser(new RegistrationRequest(username: "alice", password: "secret1",
-                email: "alice@trevorism.com", autoRegister: true))
+                email: "alice@trevorism.com", autoRegister: true), auth([Roles.ADMIN], [:]))
 
         assert !persisted.created.active
         assert persisted.created.permissions == "${Permissions.CREATE}${Permissions.READ}${Permissions.EXECUTE}"
@@ -257,16 +258,102 @@ class TenantAwareUserServiceTest {
     }
 
     @Test
-    void testRegisterUserOnATenantHonorsAutoRegisterAndSetsExpiry() {
+    void testATenantRegistrationFromASystemCallerHonorsAutoRegisterAndPermissions() {
+        Map created = registerInTenantT1As(auth([Roles.SYSTEM], [:]))
+
+        assert created.active
+        assert created.permissions == "R"
+        assert created.dateExpired.after(new Date())
+    }
+
+    @Test
+    void testATenantRegistrationFromAnAdminHonorsAutoRegisterAndPermissions() {
+        Map created = registerInTenantT1As(auth([Roles.ADMIN], [:]))
+
+        assert created.active
+        assert created.permissions == "R"
+    }
+
+    @Test
+    void testATenantAdminCanActivateRegistrationsInTheirOwnTenant() {
+        Map created = registerInTenantT1As(auth([Roles.TENANT_ADMIN], [tenant: "t1"]))
+
+        assert created.active
+        assert created.permissions == "R"
+    }
+
+    @Test
+    void testAnAnonymousTenantRegistrationIsInactiveWithoutTheRequestedPermissions() {
+        assertDowngraded(registerInTenantT1As(null))
+    }
+
+    @Test
+    void testAUserTokenCannotActivateATenantRegistration() {
+        assertDowngraded(registerInTenantT1As(auth([Roles.USER], [tenant: "t1"])))
+    }
+
+    @Test
+    void testATenantAdminCannotActivateRegistrationsInAnotherTenant() {
+        assertDowngraded(registerInTenantT1As(auth([Roles.TENANT_ADMIN], [tenant: "t2"])))
+    }
+
+    @Test
+    void testASystemCallerBoundToAnotherTenantCannotActivateRegistrations() {
+        assertDowngraded(registerInTenantT1As(auth([Roles.SYSTEM], [tenant: "t2"])))
+    }
+
+    @Test
+    void testAnInternalTokenCannotActivateATenantRegistration() {
+        assertDowngraded(registerInTenantT1As(auth([Roles.INTERNAL], [:])))
+    }
+
+    @Test
+    void testARegistrationNamingAnUnknownTenantIsRefusedBeforeAnythingIsStored() {
         Map persisted = [:]
         def service = buildServiceWith(repositoryOf([], persisted))
+        def request = new RegistrationRequest(username: "alice", password: "secret1", email: "alice@trevorism.com",
+                tenantGuid: "missing", autoRegister: true)
+
+        assertThrows(AuthException) { service.registerUser(request, auth([Roles.ADMIN], [:])) }
+        assert !persisted.created
+    }
+
+    @Test
+    void testARegistrationIsRefusedWhenTheTenantLookupFails() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([], persisted), new RecordingEmailer(), [:],
+                [filter: { SimpleFilter f -> throw new IllegalStateException("datastore down") }] as Repository<Tenant>)
+        def request = new RegistrationRequest(username: "alice", password: "secret1", email: "alice@trevorism.com",
+                tenantGuid: "t1")
+
+        assertThrows(AuthException) { service.registerUser(request, null) }
+        assert !persisted.created
+    }
+
+    @Test
+    void testTheTenantLookupMatchesOnTheGuid() {
+        List<SimpleFilter> lookups = []
+        def service = buildServiceWith(repositoryOf([]), new RecordingEmailer(), [:], tenantsOf(["t1"], lookups))
 
         service.registerUser(new RegistrationRequest(username: "alice", password: "secret1",
-                email: "alice@trevorism.com", tenantGuid: "t1", autoRegister: true, permissions: "R"))
+                email: "alice@trevorism.com", tenantGuid: "t1"), null)
 
-        assert persisted.created.active
-        assert persisted.created.permissions == "R"
-        assert persisted.created.dateExpired.after(new Date())
+        assert lookups*.field == ["guid"]
+        assert lookups*.value == ["t1"]
+    }
+
+    private static Map registerInTenantT1As(Authentication caller) {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([], persisted))
+        service.registerUser(new RegistrationRequest(username: "alice", password: "secret1",
+                email: "alice@trevorism.com", tenantGuid: "t1", autoRegister: true, permissions: "R"), caller)
+        return persisted.created
+    }
+
+    private static void assertDowngraded(Map created) {
+        assert !created.active
+        assert !created.permissions
+        assert !created.dateExpired
     }
 
     @Test
@@ -274,7 +361,7 @@ class TenantAwareUserServiceTest {
         def service = buildServiceWith(repositoryOf([new User(username: "alice", email: "alice@trevorism.com")]))
         def request = new RegistrationRequest(username: "ALICE", password: "secret1", email: "other@trevorism.com")
 
-        assertThrows(AuthException) { service.registerUser(request) }
+        assertThrows(AuthException) { service.registerUser(request, null) }
     }
 
     @Test
@@ -282,7 +369,7 @@ class TenantAwareUserServiceTest {
         def service = buildServiceWith(repositoryOf([new User(username: "alice", email: "alice@trevorism.com")]))
         def request = new RegistrationRequest(username: "bob", password: "secret1", email: "Alice@trevorism.com")
 
-        assertThrows(AuthException) { service.registerUser(request) }
+        assertThrows(AuthException) { service.registerUser(request, null) }
     }
 
     @Test
@@ -291,7 +378,7 @@ class TenantAwareUserServiceTest {
         def service = buildServiceWith(repositoryOf([]), emailer)
 
         service.registerUser(new RegistrationRequest(username: "alice", password: "secret1",
-                email: "alice@trevorism.com", tenantGuid: "t1"))
+                email: "alice@trevorism.com", tenantGuid: "t1"), null)
 
         assert emailer.sent.size() == 1
         assert emailer.sent[0].type == "registration"
@@ -299,7 +386,7 @@ class TenantAwareUserServiceTest {
         assert emailer.sent[0].tenantGuid == "t1"
 
         service.registerUser(new RegistrationRequest(username: "bob", password: "secret1",
-                email: "bob@trevorism.com", tenantGuid: "t1", doNotNotifySiteAdminOfRegistration: true))
+                email: "bob@trevorism.com", tenantGuid: "t1", doNotNotifySiteAdminOfRegistration: true), null)
 
         assert emailer.sent.size() == 1
     }
@@ -525,13 +612,19 @@ class TenantAwareUserServiceTest {
 
     private static TenantAwareUserService buildServiceWith(Repository<User> repository,
                                                            Emailer emailer = new RecordingEmailer(),
-                                                           Map factoryArgs = [:]) {
+                                                           Map factoryArgs = [:],
+                                                           Repository<Tenant> tenants = tenantsOf(["t1"])) {
         TenantAwareUserService service = new TenantAwareUserService() {
             @Override
             protected Repository<User> createUserRepository(String tenantGuid, String audience) {
                 factoryArgs.tenantGuid = tenantGuid
                 factoryArgs.audience = audience
                 return repository
+            }
+
+            @Override
+            protected Repository<Tenant> createTenantRepository() {
+                return tenants
             }
         }
         service.generateTokenSecureHttpClientProvider =
@@ -556,6 +649,13 @@ class TenantAwareUserServiceTest {
                     return onUpdate ? onUpdate.call(user) : user
                 }
         ] as Repository
+    }
+
+    private static Repository<Tenant> tenantsOf(List<String> guids, List<SimpleFilter> lookups = []) {
+        return [filter: { SimpleFilter f ->
+            lookups << f
+            return guids.findAll { it == f.value }.collect { new Tenant(guid: it) }
+        }] as Repository<Tenant>
     }
 
     private static Map snapshot(User user) {

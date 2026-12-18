@@ -6,6 +6,7 @@ import com.trevorism.auth.service.UserService
 import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
+import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.*
 import io.micronaut.security.authentication.Authentication
@@ -50,8 +51,8 @@ class UserController {
     @Tag(name = "User Operations")
     @Operation(summary = "Register a user with username, password, and email")
     @Post(value = "/", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
-    User registerUser(@Body RegistrationRequest user) {
-        tenantAwareUserService.registerUser(user)
+    User registerUser(@Body RegistrationRequest user, @Nullable Authentication authentication) {
+        tenantAwareUserService.registerUser(user, authentication)
     }
 
     @Tag(name = "User Operations")

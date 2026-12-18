@@ -1,3 +1,9 @@
+## 3.12.0
+
+Honor autoRegister and permissions on a tenant registration only from a caller who could activate users in that
+tenant; anyone else's registration is stored inactive without permissions. Refuse registrations for tenants that
+don't exist.
+
 ## 3.11.0
 
 Stop robots from registering with crazy emails.
