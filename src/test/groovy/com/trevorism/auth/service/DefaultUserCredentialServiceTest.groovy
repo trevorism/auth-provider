@@ -8,6 +8,9 @@ import com.trevorism.data.model.paging.PageRequest
 import com.trevorism.data.model.sorting.ComplexSort
 import com.trevorism.data.model.sorting.Sort
 import com.trevorism.https.SecureHttpClient
+import com.trevorism.auth.bean.TenantTokenSecureHttpClientProvider
+import io.micronaut.security.authentication.Authentication
+import io.micronaut.security.utils.SecurityService
 import org.junit.jupiter.api.Test
 
 import java.time.Instant
@@ -16,7 +19,7 @@ class DefaultUserCredentialServiceTest {
 
     @Test
     void testGetUser() {
-        UserService service = new DefaultUserCredentialService({} as SecureHttpClient)
+        UserService service = new DefaultUserCredentialService(recordingProvider(), callerIn(null))
         service.repository = new TestUserRepository()
         assert service.getUser("5154038974775296")
         assert !service.getUser("6")
@@ -24,7 +27,7 @@ class DefaultUserCredentialServiceTest {
 
     @Test
     void testDeleteUser() {
-        UserService service = new DefaultUserCredentialService({} as SecureHttpClient)
+        UserService service = new DefaultUserCredentialService(recordingProvider(), callerIn(null))
         service.repository = new TestUserRepository()
         assert service.deleteUser("5154038974775296")
         assert !service.deleteUser("6")
@@ -32,14 +35,14 @@ class DefaultUserCredentialServiceTest {
 
     @Test
     void testListUsers() {
-        UserService service = new DefaultUserCredentialService({} as SecureHttpClient)
+        UserService service = new DefaultUserCredentialService(recordingProvider(), callerIn(null))
         service.repository = new TestUserRepository()
         assert service.listUsers()
     }
 
     @Test
     void testGetIdentity() {
-        UserService service = new DefaultUserCredentialService({} as SecureHttpClient)
+        UserService service = new DefaultUserCredentialService(recordingProvider(), callerIn(null))
         service.repository = new TestUserRepository()
         assert service.getIdentity("test")
         assert !service.getIdentity("notThere")
@@ -122,5 +125,25 @@ class DefaultUserCredentialServiceTest {
         List<User> sort(Sort sort) {
             return list()
         }
+    }
+
+    @Test
+    void testUsersAreReadWithAuthsOwnTokenForTheCallersTenant() {
+        List<String> tenants = []
+        new DefaultUserCredentialService(recordingProvider(tenants), callerIn("t1"))
+        new DefaultUserCredentialService(recordingProvider(tenants), callerIn(null))
+        assert tenants == ["t1", null]
+    }
+
+    private static TenantTokenSecureHttpClientProvider recordingProvider(List<String> tenants = []) {
+        return { String tenantId, String audience ->
+            tenants << tenantId
+            return {} as SecureHttpClient
+        } as TenantTokenSecureHttpClientProvider
+    }
+
+    private static SecurityService callerIn(String tenant) {
+        Authentication authentication = [getAttributes: { tenant ? [tenant: tenant] : [:] }] as Authentication
+        return [getAuthentication: { -> Optional.of(authentication) }] as SecurityService
     }
 }

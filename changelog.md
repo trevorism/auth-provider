@@ -1,3 +1,8 @@
+## 3.17.0
+
+Read and write user and app records with auth's own token for the caller's tenant instead of passing the caller's
+token through, ahead of the datastore restricting those kinds to platform callers. Namespaces are unchanged.
+
 ## 3.16.0
 
 Require a platform caller (admin, system app or internal token) to reset a password, and keep a caller with a tenant
