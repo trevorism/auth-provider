@@ -1,3 +1,8 @@
+## 3.16.0
+
+Require a platform caller (admin, system app or internal token) to reset a password, and keep a caller with a tenant
+to resets in its own tenant. The login service resets passwords after the owner follows the emailed link.
+
 ## 3.15.0
 
 Verify PBKDF2-SHA512 password hashes alongside the existing SHA-512 ones, compare hashes in constant time, and generate

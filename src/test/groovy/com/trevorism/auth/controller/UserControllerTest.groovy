@@ -1,12 +1,16 @@
 package com.trevorism.auth.controller
 
+import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.ChangePasswordRequest
+import com.trevorism.auth.model.ForgotPasswordRequest
 import com.trevorism.auth.model.RegistrationRequest
 import com.trevorism.auth.model.User
 import com.trevorism.auth.service.TenantAwareUserService
 import com.trevorism.secure.Roles
 import io.micronaut.security.authentication.Authentication
 import org.junit.jupiter.api.Test
+
+import static org.junit.jupiter.api.Assertions.assertThrows
 
 class UserControllerTest {
 
@@ -61,6 +65,63 @@ class UserControllerTest {
         controller.registerUser(request, null)
 
         assert calls == [[request, null]]
+    }
+
+    @Test
+    void testResetPasswordFromPlatformCallerOutsideTenants() {
+        List<ForgotPasswordRequest> resets = []
+        ForgotPasswordRequest request = new ForgotPasswordRequest(username: "alice", tenantGuid: "t1")
+
+        assert controllerThatResets(resets).resetPassword(request, callerInTenant(null))
+        assert resets == [request]
+    }
+
+    @Test
+    void testResetPasswordFromCallerInTheSameTenant() {
+        List<ForgotPasswordRequest> resets = []
+        ForgotPasswordRequest request = new ForgotPasswordRequest(username: "alice", tenantGuid: "t1")
+
+        assert controllerThatResets(resets).resetPassword(request, callerInTenant("t1"))
+        assert resets == [request]
+    }
+
+    @Test
+    void testResetPasswordFromCallerInAnotherTenantIsRefused() {
+        List<ForgotPasswordRequest> resets = []
+        ForgotPasswordRequest request = new ForgotPasswordRequest(username: "alice", tenantGuid: "t2")
+
+        assertThrows(AuthException, () -> controllerThatResets(resets).resetPassword(request, callerInTenant("t1")))
+        assert resets.isEmpty()
+    }
+
+    @Test
+    void testResetPasswordForUnknownUserReturnsFalse() {
+        UserController controller = new UserController()
+        controller.tenantAwareUserService = new TenantAwareUserService() {
+            @Override
+            User forgotPassword(ForgotPasswordRequest forgotPasswordRequest) {
+                throw new AuthException("Unable to locate user")
+            }
+        }
+
+        assert !controller.resetPassword(new ForgotPasswordRequest(username: "nobody"), callerInTenant(null))
+    }
+
+    private static UserController controllerThatResets(List<ForgotPasswordRequest> resets) {
+        UserController controller = new UserController()
+        controller.tenantAwareUserService = new TenantAwareUserService() {
+            @Override
+            User forgotPassword(ForgotPasswordRequest forgotPasswordRequest) {
+                resets << forgotPasswordRequest
+                return new User(username: forgotPasswordRequest.username)
+            }
+        }
+        return controller
+    }
+
+    private static Authentication callerInTenant(String tenant) {
+        Map attributes = tenant ? [tenant: tenant] : [:]
+        return [getRoles: { [Roles.INTERNAL] }, getAttributes: { attributes }] as Authentication
     }
 
     private static UserController controllerThatChangesPasswords(Closure<Boolean> behavior) {
