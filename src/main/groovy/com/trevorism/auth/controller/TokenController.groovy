@@ -62,7 +62,7 @@ class TokenController {
     @Tag(name = "Token Operations")
     @Operation(summary = "Create an internal token. **Secure")
     @Post(value = "/internal", produces = MediaType.TEXT_PLAIN, consumes = MediaType.APPLICATION_JSON)
-    @Secure(Roles.SYSTEM)
+    @Secure(value = Roles.SYSTEM, allowTenant = true)
     String createInternalToken(@Body InternalTokenRequest internalTokenRequest, Authentication authentication) {
         if (!internalTokenRequest.subject) {
             throw new AuthException("Unable to issue token, missing subject")
