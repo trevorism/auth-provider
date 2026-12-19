@@ -1,3 +1,8 @@
+## 3.18.0
+
+Write new password and secret hashes with PBKDF2-SHA512 (210,000 iterations), and upgrade a legacy SHA-512 hash the next
+time its owner signs in successfully.
+
 ## 3.17.0
 
 Read and write user and app records with auth's own token for the caller's tenant instead of passing the caller's

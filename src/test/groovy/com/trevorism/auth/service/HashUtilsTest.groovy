@@ -10,12 +10,18 @@ class HashUtilsTest {
     @Test
     void testGenerateAndValidatePassword() {
         SaltedPassword saltedPassword = HashUtils.createPasswordAndSalt("test")
-        assert saltedPassword
-        assert saltedPassword.password
         assert saltedPassword.salt
+        assert saltedPassword.password.startsWith("pbkdf2_sha512\$210000\$")
 
         assert HashUtils.validatePasswordsMatch(saltedPassword, "test")
         assert !HashUtils.validatePasswordsMatch(saltedPassword, "test1")
+    }
+
+    @Test
+    void testOnlyCurrentPbkdf2HashesSkipRehashing() {
+        assert !HashUtils.needsRehash(HashUtils.createPasswordAndSalt("test"))
+        assert HashUtils.needsRehash(new SaltedPassword("AAECAwQFBgcICQoLDA0ODw==", "ggepGvaG0ugxaw2Am2rfVOoOWZECiLafUOQ9+9OZNDRiktz5EtHvoBrZaH43CaHrqsuJ5a2X5NMLWIl8uFJRdw=="))
+        assert HashUtils.needsRehash(new SaltedPassword("AAECAwQFBgcICQoLDA0ODw==", "pbkdf2_sha512\$1000\$AAAA"))
     }
 
 
@@ -28,14 +34,6 @@ class HashUtilsTest {
         assert !HashUtils.validatePasswordsMatch(legacy, "correct horse battery")
     }
 
-    @Test
-    void testPbkdf2PasswordValidates() {
-        SaltedPassword saltedPassword = HashUtils.createPbkdf2PasswordAndSalt("test")
-
-        assert saltedPassword.password.startsWith("pbkdf2_sha512\$210000\$")
-        assert HashUtils.validatePasswordsMatch(saltedPassword, "test")
-        assert !HashUtils.validatePasswordsMatch(saltedPassword, "test1")
-    }
 
     @Test
     void testMalformedPbkdf2PasswordDoesNotMatch() {

@@ -506,6 +506,39 @@ class TenantAwareUserServiceTest {
     }
 
     @Test
+    void testValidateCredentialsUpgradesALegacyHash() {
+        Map persisted = [:]
+        User legacyUser = userWithPassword("alice", "unused", [salt    : "AAECAwQFBgcICQoLDA0ODw==",
+                                                               password: "ggepGvaG0ugxaw2Am2rfVOoOWZECiLafUOQ9+9OZNDRiktz5EtHvoBrZaH43CaHrqsuJ5a2X5NMLWIl8uFJRdw=="])
+        def service = buildServiceWith(repositoryOf([legacyUser], persisted))
+
+        assert service.validateCredentials(new TokenRequest(id: "alice", password: "correct horse", tenantGuid: "t1"))
+        SaltedPassword upgraded = new SaltedPassword(persisted.updated.salt, persisted.updated.password)
+        assert !HashUtils.needsRehash(upgraded)
+        assert HashUtils.validatePasswordsMatch(upgraded, "correct horse")
+    }
+
+    @Test
+    void testValidateCredentialsLeavesACurrentHashAlone() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted))
+
+        assert service.validateCredentials(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
+        assert !persisted.updated
+    }
+
+    @Test
+    void testRejectedCredentialsDoNotUpgradeTheHash() {
+        Map persisted = [:]
+        User legacyUser = userWithPassword("alice", "unused", [salt    : "AAECAwQFBgcICQoLDA0ODw==",
+                                                               password: "ggepGvaG0ugxaw2Am2rfVOoOWZECiLafUOQ9+9OZNDRiktz5EtHvoBrZaH43CaHrqsuJ5a2X5NMLWIl8uFJRdw=="])
+        def service = buildServiceWith(repositoryOf([legacyUser], persisted))
+
+        assert !service.validateCredentials(new TokenRequest(id: "alice", password: "wrong", tenantGuid: "t1"))
+        assert !persisted.updated
+    }
+
+    @Test
     void testValidateCredentialsRejectsTheWrongPassword() {
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]))
 
