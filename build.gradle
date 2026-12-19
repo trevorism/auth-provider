@@ -24,8 +24,8 @@ buildscript {
 
 plugins {
     id "groovy"
-    id("com.gradleup.shadow") version "9.6.0"
-    id("io.micronaut.application") version "5.0.2"
+    id("com.gradleup.shadow") version "9.6.1"
+    id("io.micronaut.application") version "5.1.0"
     id "jacoco"
 }
 
@@ -60,12 +60,12 @@ dependencies {
 
     implementation 'com.trevorism:micronaut-utility-beans:2.2.0'
     implementation 'com.trevorism:datastore-client:4.2.1'
-    implementation 'com.google.code.gson:gson:2.14.0'
+    implementation 'com.google.code.gson:gson:2.15.0'
     implementation 'com.trevorism:reactions-client:0.6.0'
 
     testImplementation 'com.trevorism:test-result-events:0.3.0'
     acceptanceImplementation 'io.cucumber:cucumber-groovy:6.10.4'
-    acceptanceImplementation "ch.qos.logback:logback-classic:1.5.33"
+    acceptanceImplementation "ch.qos.logback:logback-classic:1.6.10"
 }
 
 application {
