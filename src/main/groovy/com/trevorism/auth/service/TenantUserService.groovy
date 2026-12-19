@@ -21,4 +21,5 @@ interface TenantUserService {
     boolean changePassword(ChangePasswordRequest changePasswordRequest)
     User updatePermissions(PermissionsRequest permissionsRequest, Authentication authentication)
     Identity getIdentity(TokenRequest tokenRequest)
+    Identity getIdentityByEmail(String tenantGuid, String email)
 }

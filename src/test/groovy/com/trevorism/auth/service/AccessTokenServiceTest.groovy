@@ -2,9 +2,11 @@ package com.trevorism.auth.service
 
 import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.Identity
+import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
 import com.trevorism.PropertiesProvider
+import com.trevorism.secure.Roles
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
@@ -13,6 +15,8 @@ import io.jsonwebtoken.security.Keys
 import org.junit.jupiter.api.Test
 
 import javax.crypto.SecretKey
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 import static org.junit.jupiter.api.Assertions.assertThrows
 
@@ -135,6 +139,85 @@ class AccessTokenServiceTest {
         AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken("not.a.validtoken"))
         assert exception.message == "Invalid or expired refresh token"
         assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(null))
+    }
+
+    @Test
+    void testGoogleSignInIssuesTheMatchingAccountsToken() {
+        Map lookup = [:]
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount([tenantGuid: "t1", permissions: "R"]), lookup)
+
+        String token = accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, googleClaims("Alice@Trevorism.com", true), "t1")
+
+        Claims claims = parseClaims(token)
+        assert claims.getSubject() == "alice"
+        assert claims.get("role") == Roles.USER
+        assert claims.get("tenant") == "t1"
+        assert claims.get("permissions") == "R"
+        assert lookup == [tenantGuid: "t1", email: "alice@trevorism.com"]
+    }
+
+    @Test
+    void testGoogleSignInWithUnverifiedEmailIsRefused() {
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount())
+        assertThrows(AuthException, () -> accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, googleClaims("alice@trevorism.com", false), "t1"))
+    }
+
+    @Test
+    void testOauthSignInWithoutEmailIsRefused() {
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount())
+        assertThrows(AuthException, () -> accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, signInClaims([email_verified: true]), "t1"))
+    }
+
+    @Test
+    void testOauthSignInWithoutMatchingAccountIsRefused() {
+        AccessTokenService accessTokenService = oauthServiceFor(null)
+        assertThrows(AuthException, () -> accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, googleClaims("alice@trevorism.com", true), "t1"))
+    }
+
+    @Test
+    void testOauthSignInForInactiveAccountIsRefused() {
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount([active: false]))
+        assertThrows(AuthException, () -> accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, googleClaims("alice@trevorism.com", true), "t1"))
+    }
+
+    @Test
+    void testOauthSignInForExpiredAccountIsRefused() {
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount([dateExpired: new Date(0)]))
+        assertThrows(AuthException, () -> accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, googleClaims("alice@trevorism.com", true), "t1"))
+    }
+
+    @Test
+    void testMicrosoftSignInNeedsNoEmailVerifiedClaim() {
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount())
+        String token = accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Microsoft, signInClaims([email: "alice@trevorism.com"]), null)
+        assert parseClaims(token).getSubject() == "alice"
+    }
+
+    private static AccessTokenService oauthServiceFor(User account, Map lookup = [:]) {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        accessTokenService.tenantUserService = [getIdentityByEmail: { String tenantGuid, String email ->
+            lookup.tenantGuid = tenantGuid
+            lookup.email = email
+            account
+        }] as TenantUserService
+        return accessTokenService
+    }
+
+    private static User activeAccount(Map overrides = [:]) {
+        User user = new User(id: "5", username: "alice", email: "alice@trevorism.com", active: true,
+                dateExpired: Date.from(Instant.now().plus(1, ChronoUnit.DAYS)))
+        overrides.each { key, value -> user[key] = value }
+        return user
+    }
+
+    private static Jws<Claims> googleClaims(String email, boolean emailVerified) {
+        return signInClaims([email: email, email_verified: emailVerified])
+    }
+
+    private static Jws<Claims> signInClaims(Map values) {
+        Claims claims = Jwts.claims().add(values).build()
+        return [getPayload: { -> claims }] as Jws<Claims>
     }
 
     private static Claims parseClaims(String token) {

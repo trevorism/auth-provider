@@ -1,3 +1,8 @@
+## 3.14.0
+
+A Google or Microsoft sign-in now reaches only an existing active account whose email matches it, and receives that
+account's own token. Google sign-ins must carry a verified email. A sign-in with no matching account is refused.
+
 ## 3.13.0
 
 Keep internal tokens inside the caller's tenant: an app in a tenant gets internal tokens only for that tenant, and a
