@@ -59,7 +59,7 @@ class UserController {
     @Tag(name = "User Operations")
     @Operation(summary = "Reset Password **Secure")
     @Post(value = "/reset", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
-    @Secure(value = Roles.SYSTEM, allowInternal = true)
+    @Secure(value = Roles.SYSTEM, allowInternal = true, allowTenant = true)
     boolean resetPassword(@Body ForgotPasswordRequest forgotPasswordRequest, Authentication authentication) {
         String callerTenant = authentication.getAttributes().get("tenant")
         if (callerTenant && callerTenant != forgotPasswordRequest.tenantGuid) {
