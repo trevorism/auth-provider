@@ -10,12 +10,10 @@ import com.trevorism.data.model.filtering.SimpleFilter
 import com.trevorism.auth.model.App
 import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SaltedPassword
-import com.trevorism.https.SecureHttpClient
 import com.trevorism.secure.Roles
 import io.micronaut.runtime.http.scope.RequestScope
 import io.micronaut.security.authentication.Authentication
-import jakarta.inject.Inject
-import jakarta.inject.Named
+import io.micronaut.security.utils.SecurityService
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -28,11 +26,11 @@ class DefaultAppRegistrationService implements AppRegistrationService{
     private static final Logger log = LoggerFactory.getLogger(DefaultAppRegistrationService)
     private Repository<App> repository
 
-    @Inject
     TenantTokenSecureHttpClientProvider generateTokenSecureHttpClientProvider
 
-    DefaultAppRegistrationService(@Named("passThruSecureHttpClient") SecureHttpClient httpClient){
-        this.repository = new FastDatastoreRepository<>(App, httpClient)
+    DefaultAppRegistrationService(TenantTokenSecureHttpClientProvider generateTokenSecureHttpClientProvider, SecurityService securityService){
+        this.generateTokenSecureHttpClientProvider = generateTokenSecureHttpClientProvider
+        this.repository = new FastDatastoreRepository<>(App, generateTokenSecureHttpClientProvider.getSecureHttpClient(CallerTenant.of(securityService), null))
     }
 
     @Override

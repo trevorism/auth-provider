@@ -5,8 +5,9 @@ import com.trevorism.data.FastDatastoreRepository
 import com.trevorism.data.Repository
 import com.trevorism.data.model.filtering.FilterConstants
 import com.trevorism.data.model.filtering.SimpleFilter
-import com.trevorism.https.SecureHttpClient
+import com.trevorism.auth.bean.TenantTokenSecureHttpClientProvider
 import io.micronaut.runtime.http.scope.RequestScope
+import io.micronaut.security.utils.SecurityService
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -16,8 +17,8 @@ class DefaultUserCredentialService implements UserService {
     private static final Logger log = LoggerFactory.getLogger(DefaultUserCredentialService)
     private Repository<User> repository
 
-    DefaultUserCredentialService(SecureHttpClient httpClient) {
-        repository = new FastDatastoreRepository<>(User, httpClient)
+    DefaultUserCredentialService(TenantTokenSecureHttpClientProvider tokenSecureHttpClientProvider, SecurityService securityService) {
+        repository = new FastDatastoreRepository<>(User, tokenSecureHttpClientProvider.getSecureHttpClient(CallerTenant.of(securityService), null))
     }
 
     @Override

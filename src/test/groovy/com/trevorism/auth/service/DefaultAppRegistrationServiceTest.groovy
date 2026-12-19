@@ -13,6 +13,7 @@ import com.trevorism.data.model.sorting.Sort
 import com.trevorism.https.SecureHttpClient
 import com.trevorism.secure.Roles
 import io.micronaut.security.authentication.Authentication
+import io.micronaut.security.utils.SecurityService
 import org.junit.jupiter.api.Test
 
 import java.time.Instant
@@ -24,7 +25,7 @@ class DefaultAppRegistrationServiceTest {
 
     @Test
     void testListRegisteredApps() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         def list = service.listRegisteredApps()
         assert list
@@ -39,7 +40,7 @@ class DefaultAppRegistrationServiceTest {
 
     @Test
     void testGetRegisteredApp() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         assert service.getRegisteredApp("5721612393381888")
         assert !service.getRegisteredApp("4")
@@ -47,7 +48,7 @@ class DefaultAppRegistrationServiceTest {
 
     @Test
     void testRemoveRegisteredApp() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         assert service.removeRegisteredApp("5721612393381888")
         assert !service.removeRegisteredApp("4")
@@ -55,7 +56,7 @@ class DefaultAppRegistrationServiceTest {
 
     @Test
     void testRegisterApp() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         App app = new App(appName: "firstAppTest")
 
@@ -70,7 +71,7 @@ class DefaultAppRegistrationServiceTest {
     @Test
     void testGenerateClientSecretAndValidateIt() {
         def testRepo = new TestAppRepository()
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = testRepo
         service.metaClass.getIdentity = { String identifier ->
             return testRepo.list()[0] as App
@@ -82,28 +83,28 @@ class DefaultAppRegistrationServiceTest {
 
     @Test
     void testValidateApp() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         assert service.validateApp(new App(id: "5721612393381888", clientId: "fc64fb13-216d-4592-8bc9-79f087e14f9a"))
     }
 
     @Test
     void testValidateAppWithBadId() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         assertThrows(RuntimeException, () -> service.validateApp(new App(id: "2", clientId: "fc64fb13-216d-4592-8bc9-79f087e14f9a")))
     }
 
     @Test
     void testValidateAppWithBadClientId() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         assertThrows(RuntimeException, () -> service.validateApp(new App(id: "5721612393381888", clientId: "7")))
     }
 
     @Test
     void testGetIdentity() {
-        DefaultAppRegistrationService service = new DefaultAppRegistrationService({} as SecureHttpClient)
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
         assert service.getIdentity("fc64fb13-216d-4592-8bc9-79f087e14f9a")
         assert !service.getIdentity("123")
@@ -187,5 +188,25 @@ class DefaultAppRegistrationServiceTest {
         List<App> sort(Sort sort) {
             return list()
         }
+    }
+
+    @Test
+    void testAppsAreReadWithAuthsOwnTokenForTheCallersTenant() {
+        List<String> tenants = []
+        new DefaultAppRegistrationService(recordingProvider(tenants), callerIn("t1"))
+        new DefaultAppRegistrationService(recordingProvider(tenants), callerIn(null))
+        assert tenants == ["t1", null]
+    }
+
+    private static TenantTokenSecureHttpClientProvider recordingProvider(List<String> tenants = []) {
+        return { String tenantId, String audience ->
+            tenants << tenantId
+            return {} as SecureHttpClient
+        } as TenantTokenSecureHttpClientProvider
+    }
+
+    private static SecurityService callerIn(String tenant) {
+        Authentication authentication = [getAttributes: { tenant ? [tenant: tenant] : [:] }] as Authentication
+        return [getAuthentication: { -> Optional.of(authentication) }] as SecurityService
     }
 }
