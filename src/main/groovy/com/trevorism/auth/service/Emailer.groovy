@@ -14,6 +14,7 @@ import com.trevorism.model.Email
 class Emailer {
 
     static final String LOGIN_BASE_URL = "https://login.auth.trevorism.com"
+    static final String CHANGE_PASSWORD_URL = "https://trevorism.com/change"
 
     private EmailClient emailClient
     private Repository<Tenant> tenantRepository
@@ -24,9 +25,9 @@ class Emailer {
         tenantRepository = new FastDatastoreRepository<>(Tenant, secureHttpClient)
     }
 
-    boolean sendForgotPasswordEmail(String emailAddress, String username, String newPassword, String audience, String tenantGuid) {
+    boolean sendForgotPasswordEmail(String emailAddress, String username, String newPassword, String tenantGuid) {
         String domain = fetchDomainFromTenantGuid(tenantGuid)
-        Email email = new Email(recipients: [emailAddress], subject: "${domain}: Reset Password", body: buildResetPasswordBody(username, newPassword, audience, domain, tenantGuid))
+        Email email = new Email(recipients: [emailAddress], subject: "${domain}: Reset Password", body: buildResetPasswordBody(username, newPassword, domain, tenantGuid))
         emailClient.sendEmail(email)
     }
 
@@ -53,8 +54,8 @@ class Emailer {
         emailClient.sendEmail(email)
     }
 
-    private static String buildResetPasswordBody(String username, String password, String audience, String domain, String tenantGuid) {
-        String changeUrl = tenantGuid ? "https://${audience}/change/${tenantGuid}" : "https://${audience}/change"
+    private static String buildResetPasswordBody(String username, String password, String domain, String tenantGuid) {
+        String changeUrl = tenantGuid ? "${CHANGE_PASSWORD_URL}/${tenantGuid}" : CHANGE_PASSWORD_URL
         StringBuilder sb = new StringBuilder()
         sb << "A reset password request has been made for your ${username} account on ${domain}\n\n"
         sb << "Your new password for is: ${password}\n\n"

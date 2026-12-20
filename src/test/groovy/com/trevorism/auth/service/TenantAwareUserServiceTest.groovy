@@ -1,5 +1,6 @@
 package com.trevorism.auth.service
 
+import com.trevorism.EmailClient
 import com.trevorism.auth.bean.TenantTokenSecureHttpClientProvider
 import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.ActivationRequest
@@ -432,12 +433,25 @@ class TenantAwareUserServiceTest {
         User result = service.forgotPassword(new ForgotPasswordRequest(username: "alice", tenantGuid: "t1"))
 
         assert emailer.sent[0].type == "forgotPassword"
-        assert emailer.sent[0].audience == "trevorism.com"
         assert emailer.sent[0].tenantGuid == "t1"
         assert HashUtils.validatePasswordsMatch(
                 new SaltedPassword(persisted.updated.salt, persisted.updated.password), emailer.sent[0].password)
         assert !result.password
         assert !result.salt
+    }
+
+    @Test
+    void testForgotPasswordLinksToTrevorismWhateverAudienceTheCallerSends() {
+        List<String> posted = []
+        Emailer emailer = new Emailer({ String tenantId, String audience -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider)
+        emailer.emailClient = new EmailClient([post: { url, body -> posted << (body as String); "{}" }] as SecureHttpClient)
+        emailer.tenantRepository = [filter: { f -> [new Tenant(guid: "t1", domain: "acme.com")] }] as Repository
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]), emailer)
+
+        service.forgotPassword(new ForgotPasswordRequest(username: "alice", tenantGuid: "t1", audience: "trevorism.com@attacker.example"))
+
+        assert posted[0].contains("${Emailer.CHANGE_PASSWORD_URL}/t1")
+        assert !posted[0].contains("attacker.example")
     }
 
     @Test
@@ -748,9 +762,9 @@ class TenantAwareUserServiceTest {
         }
 
         @Override
-        boolean sendForgotPasswordEmail(String emailAddress, String username, String newPassword, String audience, String tenantGuid) {
+        boolean sendForgotPasswordEmail(String emailAddress, String username, String newPassword, String tenantGuid) {
             sent << [type: "forgotPassword", email: emailAddress, username: username,
-                     password: newPassword, audience: audience, tenantGuid: tenantGuid]
+                     password: newPassword, tenantGuid: tenantGuid]
             return true
         }
 

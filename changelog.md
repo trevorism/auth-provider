@@ -1,3 +1,9 @@
+## 3.21.0
+
+Give an internal token the permissions of the app that requested it; an app with no permissions set still gets an
+unrestricted internal token. Point password reset emails at the Trevorism change-password page whatever `audience` the
+request carries.
+
 ## 3.20.0
 
 Mark the token auth uses for its own datastore calls with a dedicated `auth` entity type, so the datastore can tell
