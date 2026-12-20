@@ -50,6 +50,10 @@ class AccessTokenService implements TokenService {
                 identity = appRegistrationService.getIdentity(tokenRequest.getId())
             }
         }
+        if (identity && !belongsToTenant(identity, tokenRequest.tenantGuid)) {
+            log.warn("Refused a token for ${identity.id}: its record claims a tenant other than the one it was read from")
+            return null
+        }
         return identity
     }
 
@@ -153,6 +157,7 @@ class AccessTokenService implements TokenService {
         Claims claims = validateRefreshToken(refreshToken)
 
         String subject = claims.getSubject()
+        String dbId = claims.get("dbId", String)
         String targetAudience = claims.get("targetAudience", String)
         String tenant = claims.get("tenant", String)
 
@@ -160,6 +165,11 @@ class AccessTokenService implements TokenService {
         Identity identity = tenantUserService.getIdentity(tokenRequest)
 
         if (!identity) {
+            throw new AuthException("Unable to load identity for refresh token")
+        }
+
+        if (identity.id != dbId || !belongsToTenant(identity, tenant)) {
+            log.warn("Refused to redeem a refresh token issued to ${dbId}: it no longer resolves to that account")
             throw new AuthException("Unable to load identity for refresh token")
         }
 
@@ -197,7 +207,7 @@ class AccessTokenService implements TokenService {
     String issueTokenFromOauthProvider(SupportedOauth2Provider provider, Jws<Claims> claims, String tenantId) {
         String email = verifiedEmail(provider, claims.payload)
         Identity identity = tenantUserService.getIdentityByEmail(tenantId, email)
-        if (!canSignIn(identity)) {
+        if (!canSignIn(identity) || !belongsToTenant(identity, tenantId)) {
             log.warn("Refused a ${provider} sign in for tenant ${tenantId}: no single active account matches its email")
             throw new AuthException("Unable to issue token, no active account matches this sign in")
         }
@@ -207,6 +217,10 @@ class AccessTokenService implements TokenService {
 
     private static boolean canSignIn(Identity identity) {
         return identity?.active && identity.dateExpired && !HashUtils.isExpired(identity.dateExpired)
+    }
+
+    private static boolean belongsToTenant(Identity identity, String tenantGuid) {
+        return !tenantGuid || identity.tenantGuid == tenantGuid
     }
 
     private static String verifiedEmail(SupportedOauth2Provider provider, Claims claims) {

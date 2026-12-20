@@ -1,3 +1,8 @@
+## 3.19.0
+
+Issue a token only for a user or app record that belongs to the tenant it was looked up in, and redeem a refresh token
+only for the account it was issued to. Records looked up outside any tenant are unchanged.
+
 ## 3.18.0
 
 Write new password and secret hashes with PBKDF2-SHA512 (210,000 iterations), and upgrade a legacy SHA-512 hash the next
