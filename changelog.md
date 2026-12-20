@@ -1,3 +1,8 @@
+## 3.20.0
+
+Mark the token auth uses for its own datastore calls with a dedicated `auth` entity type, so the datastore can tell
+auth apart from other system callers.
+
 ## 3.19.0
 
 Issue a token only for a user or app record that belongs to the tenant it was looked up in, and redeem a refresh token

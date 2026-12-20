@@ -45,6 +45,40 @@ class AccessTokenServiceTest {
     }
 
     @Test
+    void testAuthServiceTokenIsMarkedAsTheAuthService() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+
+        Claims claims = parseClaims(accessTokenService.issueAuthServiceToken(new App(id: "5734899076038656", clientId: "authClientId", tenantGuid: "tenant1"), null))
+
+        assert claims.get("entityType") == AccessTokenService.AUTH_SERVICE_ENTITY_TYPE
+        assert claims.get("role") == Roles.SYSTEM
+        assert claims.get("dbId") == "5734899076038656"
+        assert claims.get("tenant") == "tenant1"
+        assert claims.getSubject() == "authClientId"
+    }
+
+    @Test
+    void testAppTokensAreNeverMarkedAsTheAuthService() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+
+        Claims claims = parseClaims(accessTokenService.issueToken(new App(id: "5734899076038656", clientId: "authClientId"), null))
+
+        assert claims.get("entityType") == TokenRequest.APP_TYPE
+    }
+
+    @Test
+    void testInternalTokensAreNeverMarkedAsTheAuthService() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+
+        Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "5734899076038656", clientId: "authClientId"), null, "tenant1"))
+
+        assert claims.get("entityType") == TokenRequest.APP_TYPE
+    }
+
+    @Test
     void testIssueRefreshToken() {
         TokenService accessTokenService = new AccessTokenService()
         accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
