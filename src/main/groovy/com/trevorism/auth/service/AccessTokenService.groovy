@@ -201,6 +201,9 @@ class AccessTokenService implements TokenService {
         if (tenantId) {
             claims.put("tenant", tenantId)
         }
+        if (identity.permissions != null) {
+            claims.put("permissions", identity.permissions)
+        }
 
         return Jwts.builder()
                 .subject(identity.getIdentifer())

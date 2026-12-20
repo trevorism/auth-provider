@@ -105,6 +105,21 @@ class TokenControllerTest {
         assert !issued
     }
 
+    @Test
+    void testInternalTokenKeepsTheCallersPermissions() {
+        assert "R" == permissionsIssuedFor(systemCaller("tenant1", "R"))
+    }
+
+    @Test
+    void testInternalTokenKeepsAnEmptyPermissionSet() {
+        assert "" == permissionsIssuedFor(systemCaller(null, ""))
+    }
+
+    @Test
+    void testInternalTokenForAnUnrestrictedCallerStaysUnrestricted() {
+        assert null == permissionsIssuedFor(systemCaller(null))
+    }
+
     private static String tenantIssuedFor(InternalTokenRequest request, Authentication caller) {
         String issuedTenant = "not issued"
         TokenController tokenController = new TokenController()
@@ -113,8 +128,16 @@ class TokenControllerTest {
         return issuedTenant
     }
 
-    private static Authentication systemCaller(String tenant) {
-        Map attributes = tenant ? [id: "app1", tenant: tenant] : [id: "app1"]
+    private static String permissionsIssuedFor(Authentication caller) {
+        String issuedPermissions = "not issued"
+        TokenController tokenController = new TokenController()
+        tokenController.tokenService = [issueInternalToken: { identity, audience, tenantId -> issuedPermissions = identity.permissions; FAKE_TOKEN }] as TokenService
+        assert FAKE_TOKEN == tokenController.createInternalToken(new InternalTokenRequest(subject: "sub"), caller)
+        return issuedPermissions
+    }
+
+    private static Authentication systemCaller(String tenant, String permissions = null) {
+        Map attributes = [id: "app1", tenant: tenant, permissions: permissions].findAll { it.value != null }
         return [getRoles: { -> [Roles.SYSTEM] }, getAttributes: { -> attributes }] as Authentication
     }
 

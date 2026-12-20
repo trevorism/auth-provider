@@ -167,7 +167,7 @@ class TokenController {
 
             @Override
             String getPermissions() {
-                return null
+                return authentication.getAttributes().get("permissions")
             }
 
             @Override

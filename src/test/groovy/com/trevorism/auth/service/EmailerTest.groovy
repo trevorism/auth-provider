@@ -14,7 +14,7 @@ class EmailerTest {
         List<String> posted = []
         Emailer emailer = emailerRecordingInto(posted)
 
-        assert emailer.sendForgotPasswordEmail("trevorism@gmail.com", "username", "12345678", "trevorism.com", null)
+        assert emailer.sendForgotPasswordEmail("trevorism@gmail.com", "username", "12345678", null)
         assert posted[0].contains("https://trevorism.com/change")
         assert !posted[0].contains("https://trevorism.com/change/")
     }
@@ -25,7 +25,7 @@ class EmailerTest {
         Emailer emailer = emailerRecordingInto(posted)
         emailer.tenantRepository = [filter: { f -> [new Tenant(guid: "guid-1", domain: "acme.com")] }] as Repository
 
-        assert emailer.sendForgotPasswordEmail("trevorism@gmail.com", "username", "12345678", "trevorism.com", "guid-1")
+        assert emailer.sendForgotPasswordEmail("trevorism@gmail.com", "username", "12345678", "guid-1")
         assert posted[0].contains("https://trevorism.com/change/guid-1")
     }
 
@@ -35,7 +35,7 @@ class EmailerTest {
         Emailer emailer = emailerRecordingInto(posted)
         emailer.tenantRepository = [filter: { f -> [new Tenant(guid: "guid-1", domain: "acme.com")] }] as Repository
 
-        assert emailer.sendForgotPasswordEmail("trevorism@gmail.com", "username", "12345678", "trevorism.com", "guid-1")
+        assert emailer.sendForgotPasswordEmail("trevorism@gmail.com", "username", "12345678", "guid-1")
         assert posted[0].contains("acme.com: Reset Password")
         assert posted[0].contains("your username account on acme.com")
         assert !posted[0].contains("account on trevorism.com")

@@ -79,6 +79,36 @@ class AccessTokenServiceTest {
     }
 
     @Test
+    void testInternalTokenCarriesTheCallersPermissions() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+
+        Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "app1", clientId: "client1", permissions: "R"), null, "tenant1"))
+
+        assert claims.get("permissions") == "R"
+    }
+
+    @Test
+    void testInternalTokenKeepsAnEmptyPermissionSet() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+
+        Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "app1", clientId: "client1", permissions: ""), null, null))
+
+        assert claims.get("permissions") == ""
+    }
+
+    @Test
+    void testInternalTokenForAnUnrestrictedCallerHasNoPermissionsClaim() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+
+        Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "app1", clientId: "client1"), null, null))
+
+        assert !claims.containsKey("permissions")
+    }
+
+    @Test
     void testIssueRefreshToken() {
         TokenService accessTokenService = new AccessTokenService()
         accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
