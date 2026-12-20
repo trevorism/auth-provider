@@ -6,6 +6,7 @@ import com.trevorism.auth.model.ForgotPasswordRequest
 import com.trevorism.auth.model.RegistrationRequest
 import com.trevorism.auth.model.User
 import com.trevorism.auth.service.TenantAwareUserService
+import com.trevorism.auth.service.UserService
 import com.trevorism.secure.Roles
 import io.micronaut.security.authentication.Authentication
 import org.junit.jupiter.api.Test
@@ -105,6 +106,49 @@ class UserControllerTest {
         }
 
         assert !controller.resetPassword(new ForgotPasswordRequest(username: "nobody"), callerInTenant(null))
+    }
+
+    @Test
+    void testAPlatformAppCannotDeleteAPlatformAccount() {
+        List<String> deleted = []
+
+        assertThrows(AuthException, () -> controllerThatDeletes(deleted).removeUser("alice", caller(Roles.SYSTEM, null)))
+        assert deleted.isEmpty()
+    }
+
+    @Test
+    void testAPlatformAdministratorDeletesAPlatformAccount() {
+        List<String> deleted = []
+
+        controllerThatDeletes(deleted).removeUser("alice", caller(Roles.ADMIN, null))
+
+        assert deleted == ["id-alice"]
+    }
+
+    @Test
+    void testATenantAdminDeletesAccountsInTheirTenant() {
+        List<String> deleted = []
+
+        controllerThatDeletes(deleted).removeUser("alice", caller(Roles.TENANT_ADMIN, "t1"))
+
+        assert deleted == ["id-alice"]
+    }
+
+    private static UserController controllerThatDeletes(List<String> deleted) {
+        UserController controller = new UserController()
+        controller.passThruUserService = [
+                getIdentity: { String username -> new User(id: "id-" + username, username: username) },
+                deleteUser : { String id ->
+                    deleted << id
+                    return new User(id: id)
+                }
+        ] as UserService
+        return controller
+    }
+
+    private static Authentication caller(String role, String tenant) {
+        Map attributes = tenant ? [tenant: tenant] : [:]
+        return [getRoles: { [role] }, getAttributes: { attributes }] as Authentication
     }
 
     private static UserController controllerThatResets(List<ForgotPasswordRequest> resets) {

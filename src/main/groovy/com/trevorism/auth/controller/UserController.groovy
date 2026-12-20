@@ -2,6 +2,7 @@ package com.trevorism.auth.controller
 
 import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.*
+import com.trevorism.auth.service.PlatformAccounts
 import com.trevorism.auth.service.TenantAwareUserService
 import com.trevorism.auth.service.UserService
 import com.trevorism.secure.Permissions
@@ -44,7 +45,8 @@ class UserController {
     @Operation(summary = "Delete a user by id **Secure")
     @Delete(value = "/{username}", produces = MediaType.APPLICATION_JSON)
     @Secure(Roles.TENANT_ADMIN)
-    User removeUser(String username) {
+    User removeUser(String username, Authentication authentication) {
+        PlatformAccounts.requireAdministrator(authentication, authentication.attributes.get("tenant") as String)
         User user = passThruUserService.getIdentity(username) as User
         passThruUserService.deleteUser(user.id)
     }
