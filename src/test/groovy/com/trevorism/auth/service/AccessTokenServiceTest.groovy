@@ -1,6 +1,7 @@
 package com.trevorism.auth.service
 
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.model.App
 import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
@@ -119,6 +120,34 @@ class AccessTokenServiceTest {
     }
 
     @Test
+    void testRedeemIssuesTokenForTheSameAccountInItsTenant() {
+        Map lookup = [:]
+        AccessTokenService accessTokenService = redeemingServiceFor(new User(id: "1", username: "alice", active: true, tenantGuid: "t1"), lookup)
+
+        String refreshToken = accessTokenService.issueRefreshToken(new User(id: "1", username: "alice", tenantGuid: "t1"), null)
+        Claims claims = parseClaims(accessTokenService.redeemRefreshToken(refreshToken))
+
+        assert claims.get("tenant") == "t1"
+        assert lookup.tenantGuid == "t1"
+    }
+
+    @Test
+    void testRedeemRefusesWhenTheUsernameNowResolvesToAnotherAccount() {
+        AccessTokenService accessTokenService = redeemingServiceFor(new User(id: "2", username: "alice", active: true, tenantGuid: "t1"))
+
+        String refreshToken = accessTokenService.issueRefreshToken(new User(id: "1", username: "alice", tenantGuid: "t1"), null)
+        assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(refreshToken))
+    }
+
+    @Test
+    void testRedeemRefusesAnAccountClaimingAnotherTenant() {
+        AccessTokenService accessTokenService = redeemingServiceFor(new User(id: "1", username: "alice", active: true, tenantGuid: "t2"))
+
+        String refreshToken = accessTokenService.issueRefreshToken(new User(id: "1", username: "alice", tenantGuid: "t1"), null)
+        assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(refreshToken))
+    }
+
+    @Test
     void testValidateRefreshTokenReturnsClaims() {
         AccessTokenService accessTokenService = new AccessTokenService()
         accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
@@ -139,6 +168,38 @@ class AccessTokenServiceTest {
         AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken("not.a.validtoken"))
         assert exception.message == "Invalid or expired refresh token"
         assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(null))
+    }
+
+    @Test
+    void testUserRecordInATenantClaimingNoTenantIsRefused() {
+        AccessTokenService accessTokenService = serviceSigningInUser(new User(id: "1", username: "alice", admin: true, active: true))
+        assert !accessTokenService.getValidatedIdentity(signInRequest(TokenRequest.USER_TYPE, "t1"))
+    }
+
+    @Test
+    void testUserRecordInATenantClaimingAnotherTenantIsRefused() {
+        AccessTokenService accessTokenService = serviceSigningInUser(new User(id: "1", username: "alice", admin: true, active: true, tenantGuid: "t2"))
+        assert !accessTokenService.getValidatedIdentity(signInRequest(TokenRequest.USER_TYPE, "t1"))
+    }
+
+    @Test
+    void testAppRecordInATenantClaimingNoTenantIsRefused() {
+        AccessTokenService accessTokenService = serviceSigningInApp(new App(id: "1", clientId: "alice", active: true))
+        assert !accessTokenService.getValidatedIdentity(signInRequest(TokenRequest.APP_TYPE, "t1"))
+    }
+
+    @Test
+    void testRecordBelongingToItsTenantIsValidated() {
+        User record = new User(id: "1", username: "alice", admin: true, active: true, tenantGuid: "t1")
+        AccessTokenService accessTokenService = serviceSigningInUser(record)
+        assert accessTokenService.getValidatedIdentity(signInRequest(TokenRequest.USER_TYPE, "t1")).is(record)
+    }
+
+    @Test
+    void testPlatformRecordScopedToATenantIsValidated() {
+        App record = new App(id: "1", clientId: "alice", active: true, tenantGuid: "t1")
+        AccessTokenService accessTokenService = serviceSigningInApp(record)
+        assert accessTokenService.getValidatedIdentity(signInRequest(TokenRequest.APP_TYPE, null)).is(record)
     }
 
     @Test
@@ -191,6 +252,46 @@ class AccessTokenServiceTest {
         AccessTokenService accessTokenService = oauthServiceFor(activeAccount())
         String token = accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Microsoft, signInClaims([email: "alice@trevorism.com"]), null)
         assert parseClaims(token).getSubject() == "alice"
+    }
+
+    @Test
+    void testOauthSignInRefusesAnAccountInATenantClaimingNoTenant() {
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount([admin: true]))
+        assertThrows(AuthException, () -> accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, googleClaims("alice@trevorism.com", true), "t1"))
+    }
+
+    @Test
+    void testOauthSignInRefusesAnAccountClaimingAnotherTenant() {
+        AccessTokenService accessTokenService = oauthServiceFor(activeAccount([tenantGuid: "t2"]))
+        assertThrows(AuthException, () -> accessTokenService.issueTokenFromOauthProvider(SupportedOauth2Provider.Google, googleClaims("alice@trevorism.com", true), "t1"))
+    }
+
+    private static AccessTokenService serviceSigningInUser(User record) {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.tenantUserService = [validateCredentials: { TokenRequest req -> true },
+                                                getIdentity        : { TokenRequest req -> record }] as TenantUserService
+        return accessTokenService
+    }
+
+    private static AccessTokenService serviceSigningInApp(App record) {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.appRegistrationService = [validateCredentials: { TokenRequest req -> true },
+                                                     getIdentity        : { String identifier -> record }] as AppRegistrationService
+        return accessTokenService
+    }
+
+    private static TokenRequest signInRequest(String type, String tenantGuid) {
+        return new TokenRequest(id: "alice", password: "password", type: type, tenantGuid: tenantGuid)
+    }
+
+    private static AccessTokenService redeemingServiceFor(User reloaded, Map lookup = [:]) {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        accessTokenService.tenantUserService = [getIdentity: { TokenRequest req ->
+            lookup.tenantGuid = req.tenantGuid
+            reloaded
+        }] as TenantUserService
+        return accessTokenService
     }
 
     private static AccessTokenService oauthServiceFor(User account, Map lookup = [:]) {
