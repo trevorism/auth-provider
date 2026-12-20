@@ -207,6 +207,7 @@ class TenantAwareUserService implements TenantUserService {
         if (tenant && tenant != permissionsRequest.tenantGuid) {
             throw new AuthException("Tenant Admins may only update permissions for their tenant")
         }
+        PlatformAccounts.requireAdministrator(authentication, permissionsRequest.tenantGuid)
     }
 
     private static String normalizePermissions(String permissions) {
@@ -240,6 +241,7 @@ class TenantAwareUserService implements TenantUserService {
         if (tenant && tenant != activationRequest.tenantGuid) {
             throw new AuthException("Tenant Admins may only activate users for their tenant")
         }
+        PlatformAccounts.requireAdministrator(authentication, activationRequest.tenantGuid)
     }
 
     private static boolean isAuthorizedToGrantAdmin(String role, String tenantGuid) {

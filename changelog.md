@@ -1,3 +1,8 @@
+## 3.22.0
+
+Require a platform admin to activate, deactivate, delete or change the permissions of an account outside any tenant.
+Apps and tenant admins still manage the accounts in their own tenants.
+
 ## 3.21.0
 
 Give an internal token the permissions of the app that requested it; an app with no permissions set still gets an

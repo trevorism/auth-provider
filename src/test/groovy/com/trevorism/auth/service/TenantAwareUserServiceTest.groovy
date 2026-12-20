@@ -143,6 +143,71 @@ class TenantAwareUserServiceTest {
     }
 
     @Test
+    void testASystemCallerCannotDemoteAPlatformAccount() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1", [admin: true])], persisted))
+
+        assertThrows(AuthException) {
+            service.activateUser(new ActivationRequest(username: "alice", isAdmin: false), auth([Roles.SYSTEM], [:]))
+        }
+        assert !persisted.updated
+    }
+
+    @Test
+    void testASystemCallerCannotDeactivateAPlatformAccount() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted))
+
+        assertThrows(AuthException) {
+            service.deactivateUser(new ActivationRequest(username: "alice"), auth([Roles.SYSTEM], [:]))
+        }
+        assert !persisted.updated
+    }
+
+    @Test
+    void testASystemCallerCannotChangeThePermissionsOfAPlatformAccount() {
+        List<User> updates = []
+        def service = buildServiceOver(new User(id: "1", username: "alice", permissions: "R")) { User user -> updates << user }
+
+        assertThrows(AuthException) {
+            service.updatePermissions(new PermissionsRequest(username: "alice", permissions: "CRUDE"),
+                    auth([Roles.SYSTEM], [:]))
+        }
+        assert updates.isEmpty()
+    }
+
+    @Test
+    void testAPlatformAdministratorDemotesAndDeactivatesAPlatformAccount() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1", [admin: true])], persisted))
+
+        assert service.activateUser(new ActivationRequest(username: "alice", isAdmin: false), auth([Roles.ADMIN], [:]))
+        assert !persisted.updated.admin
+
+        assert service.deactivateUser(new ActivationRequest(username: "alice"), auth([Roles.ADMIN], [:]))
+        assert !persisted.updated.active
+    }
+
+    @Test
+    void testAPlatformAdministratorChangesThePermissionsOfAPlatformAccount() {
+        def service = buildServiceOver(new User(id: "1", username: "alice", permissions: "R"))
+
+        User result = service.updatePermissions(new PermissionsRequest(username: "alice", permissions: "CR"),
+                auth([Roles.ADMIN], [:]))
+
+        assert result.permissions == "CR"
+    }
+
+    @Test
+    void testASystemCallerStillDeactivatesAccountsInsideATenant() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted))
+
+        assert service.deactivateUser(new ActivationRequest(username: "alice", tenantGuid: "t1"), auth([Roles.SYSTEM], [:]))
+        assert !persisted.updated.active
+    }
+
+    @Test
     void testUpdatePermissionsNormalizesToCanonicalOrder() {
         User stored = new User(id: "1", username: "alice", permissions: "R")
         def service = buildServiceOver(stored)
