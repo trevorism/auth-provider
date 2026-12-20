@@ -3,6 +3,7 @@ package com.trevorism.auth.service
 import com.trevorism.ClasspathBasedPropertiesProvider
 import com.trevorism.PropertiesProvider
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.model.App
 import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
@@ -29,6 +30,7 @@ class AccessTokenService implements TokenService {
     public static final int ONE_DAY_IN_SECONDS = 60 * 60 * 24
     public static final int TWO_HOURS_IN_SECONDS = 60 * 60 * 2
     public static final String REFRESH_AUDIENCE = "refresh_auth.trevorism.com"
+    public static final String AUTH_SERVICE_ENTITY_TYPE = "auth"
 
     @Inject
     private TenantUserService tenantUserService
@@ -59,8 +61,17 @@ class AccessTokenService implements TokenService {
 
     @Override
     String issueToken(Identity identity, String audience) {
+        return signAccessToken(identity, createClaimsMap(identity), audience)
+    }
+
+    String issueAuthServiceToken(App authService, String audience) {
+        Map<String, String> claims = createClaimsMap(authService)
+        claims.put("entityType", AUTH_SERVICE_ENTITY_TYPE)
+        return signAccessToken(authService, claims, audience)
+    }
+
+    private String signAccessToken(Identity identity, Map<String, String> claims, String audience) {
         Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
-        Map<String, String> claims = createClaimsMap(identity)
         String audienceClaim = audience ?: "trevorism.com"
         return Jwts.builder()
                 .subject(identity.getIdentifer())
