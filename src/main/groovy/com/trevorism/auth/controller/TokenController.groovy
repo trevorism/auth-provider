@@ -60,6 +60,15 @@ class TokenController {
     }
 
     @Tag(name = "Token Operations")
+    @Operation(summary = "Create a short-lived RS256 system token for verifying that services accept the new token format **Secure")
+    @Post(value = "/canary", produces = MediaType.TEXT_PLAIN)
+    @Secure(Roles.ADMIN)
+    String createCanaryToken(Authentication authentication) {
+        log.info("Issuing an RS256 canary token to ${authentication.name}")
+        return tokenService.issueCanaryToken(authentication.name)
+    }
+
+    @Tag(name = "Token Operations")
     @Operation(summary = "Create an internal token. **Secure")
     @Post(value = "/internal", produces = MediaType.TEXT_PLAIN, consumes = MediaType.APPLICATION_JSON)
     @Secure(value = Roles.SYSTEM, allowTenant = true)

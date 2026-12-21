@@ -1,0 +1,185 @@
+package com.trevorism.auth.signing
+
+import io.jsonwebtoken.Jwts
+import io.jsonwebtoken.security.SignatureException
+import org.junit.jupiter.api.Test
+
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.interfaces.RSAPublicKey
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+
+import static org.junit.jupiter.api.Assertions.assertThrows
+
+class KmsTokenSignerTest {
+
+    static final Instant NOW = Instant.parse("2026-12-21T12:00:00Z")
+    static final String VERSION_1 = "${KmsTokenSigner.ACCESS_TOKEN_KEY}/cryptoKeyVersions/1"
+    static final String VERSION_2 = "${KmsTokenSigner.ACCESS_TOKEN_KEY}/cryptoKeyVersions/2"
+
+    @Test
+    void testSignsWithTheOlderVersionWhileTheNewestIsStillBeingPublished() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(90), (VERSION_2): NOW - Duration.ofMinutes(10)])
+        KmsTokenSigner signer = new KmsTokenSigner(kms, fixedClock(NOW))
+
+        String token = signer.sign([sub: "alice"])
+
+        assert kms.signedWith == [VERSION_1]
+        assert verifiesWith(token, kms.publicKeys[VERSION_1])
+        assert signer.publishedKeys()*.version.toSet() == [VERSION_1, VERSION_2].toSet()
+    }
+
+    @Test
+    void testSignsWithTheNewestVersionOnceItHasBeenPublishedForTheDelay() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(90), (VERSION_2): NOW - KmsTokenSigner.PUBLICATION_DELAY])
+        KmsTokenSigner signer = new KmsTokenSigner(kms, fixedClock(NOW))
+
+        signer.sign([sub: "alice"])
+
+        assert kms.signedWith == [VERSION_2]
+    }
+
+    @Test
+    void testALoneNewVersionSignsImmediately() {
+        FakeKms kms = new FakeKms([(VERSION_2): NOW - Duration.ofSeconds(5)])
+
+        new KmsTokenSigner(kms, fixedClock(NOW)).sign([sub: "alice"])
+
+        assert kms.signedWith == [VERSION_2]
+    }
+
+    @Test
+    void testTokenCarriesTheThumbprintOfTheSigningVersion() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+
+        String token = new KmsTokenSigner(kms, fixedClock(NOW)).sign([sub: "alice"])
+
+        assert Jwts.parser().verifyWith(kms.publicKeys[VERSION_1]).build().parseSignedClaims(token).header.keyId == Jwks.thumbprint(kms.publicKeys[VERSION_1])
+    }
+
+    @Test
+    void testPublishedKeysAreCachedUntilTheCacheLifetimeElapses() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        MutableClock clock = new MutableClock(NOW)
+        KmsTokenSigner signer = new KmsTokenSigner(kms, clock)
+
+        signer.publishedKeys()
+        clock.now = NOW + KmsTokenSigner.CACHE_LIFETIME
+        signer.publishedKeys()
+        assert kms.listCalls == 1
+
+        clock.now = NOW + KmsTokenSigner.CACHE_LIFETIME + Duration.ofSeconds(1)
+        signer.publishedKeys()
+        assert kms.listCalls == 2
+    }
+
+    @Test
+    void testRefusesToReturnASignatureThatDoesNotVerify() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        kms.signWithWrongKey = true
+
+        assertThrows(SigningException) { new KmsTokenSigner(kms, fixedClock(NOW)).sign([sub: "alice"]) }
+    }
+
+    @Test
+    void testFailsWhenNoVersionIsEnabled() {
+        assertThrows(SigningException) { new KmsTokenSigner(new FakeKms([:]), fixedClock(NOW)).sign([sub: "alice"]) }
+    }
+
+    @Test
+    void testTokenFromOneVersionDoesNotVerifyWithAnother() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(90), (VERSION_2): NOW - Duration.ofDays(1)])
+        String token = new KmsTokenSigner(kms, fixedClock(NOW)).sign([sub: "alice"])
+
+        assertThrows(SignatureException) { Jwts.parser().verifyWith(kms.publicKeys[VERSION_1]).build().parseSignedClaims(token) }
+    }
+
+    private static boolean verifiesWith(String token, RSAPublicKey key) {
+        return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).payload.subject == "alice"
+    }
+
+    private static Clock fixedClock(Instant instant) {
+        return Clock.fixed(instant, ZoneOffset.UTC)
+    }
+
+    static class MutableClock extends Clock {
+        Instant now
+
+        MutableClock(Instant now) {
+            this.now = now
+        }
+
+        @Override
+        java.time.ZoneId getZone() {
+            return ZoneOffset.UTC
+        }
+
+        @Override
+        Clock withZone(java.time.ZoneId zone) {
+            return this
+        }
+
+        @Override
+        Instant instant() {
+            return now
+        }
+    }
+
+    static class FakeKms implements KmsClient {
+        final Map<String, Instant> versions
+        final Map<String, KeyPair> keyPairs = [:]
+        final Map<String, RSAPublicKey> publicKeys = [:]
+        final List<String> signedWith = []
+        int listCalls = 0
+        boolean signWithWrongKey = false
+
+        FakeKms(Map<String, Instant> versions) {
+            this.versions = versions
+            versions.keySet().each { String version ->
+                KeyPair keyPair = generateKeyPair()
+                keyPairs[version] = keyPair
+                publicKeys[version] = keyPair.public as RSAPublicKey
+            }
+        }
+
+        @Override
+        Map<String, Instant> listEnabledVersions(String cryptoKeyName) {
+            assert cryptoKeyName == KmsTokenSigner.ACCESS_TOKEN_KEY
+            listCalls++
+            return versions
+        }
+
+        @Override
+        RSAPublicKey getPublicKey(String versionName) {
+            return publicKeys[versionName]
+        }
+
+        @Override
+        byte[] asymmetricSign(String versionName, byte[] sha256Digest) {
+            signedWith << versionName
+            KeyPair keyPair = signWithWrongKey ? generateKeyPair() : keyPairs[versionName]
+            Signature signer = Signature.getInstance("NONEwithRSA")
+            signer.initSign(keyPair.private)
+            signer.update(sha256DigestInfo(sha256Digest))
+            return signer.sign()
+        }
+
+        private static byte[] sha256DigestInfo(byte[] digest) {
+            byte[] prefix = [0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20] as byte[]
+            ByteArrayOutputStream digestInfo = new ByteArrayOutputStream()
+            digestInfo.write(prefix)
+            digestInfo.write(digest)
+            return digestInfo.toByteArray()
+        }
+
+        private static KeyPair generateKeyPair() {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA")
+            generator.initialize(2048)
+            return generator.generateKeyPair()
+        }
+    }
+}

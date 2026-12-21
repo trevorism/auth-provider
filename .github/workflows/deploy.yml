@@ -22,4 +22,5 @@ jobs:
       gcp_project: 'trevorism-auth'
       gcp_project_id: '20040999009'
       service: 'default'
+      release_service_account: 'github-auth-release@trevorism-auth.iam.gserviceaccount.com'
     secrets: inherit

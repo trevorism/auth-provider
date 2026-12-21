@@ -6,6 +6,7 @@ import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
+import com.trevorism.auth.signing.LocalTokenSigner
 import com.trevorism.PropertiesProvider
 import com.trevorism.secure.Roles
 import io.jsonwebtoken.Claims
@@ -378,6 +379,24 @@ class AccessTokenServiceTest {
 
     private static Jws<Claims> googleClaims(String email, boolean emailVerified) {
         return signInClaims([email: email, email_verified: emailVerified])
+    }
+
+    @Test
+    void testCanaryTokenIsAShortLivedRs256SystemToken() {
+        LocalTokenSigner signer = new LocalTokenSigner()
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.tokenSigner = signer
+
+        Jws<Claims> jws = Jwts.parser().verifyWith(signer.publishedKeys().first().publicKey).build()
+                .parseSignedClaims(accessTokenService.issueCanaryToken("admin"))
+
+        assert jws.header.algorithm == "RS256"
+        assert jws.payload.subject == "admin"
+        assert jws.payload.issuer == "https://trevorism.com"
+        assert jws.payload.audience.contains("trevorism.com")
+        assert jws.payload.get("role") == Roles.SYSTEM
+        assert jws.payload.id
+        assert jws.payload.expiration.time - jws.payload.issuedAt.time == AccessTokenService.FIFTEEN_MINUTES_IN_SECONDS * 1000L
     }
 
     private static Jws<Claims> signInClaims(Map values) {
