@@ -1,3 +1,10 @@
+## 3.25.1
+
+Stop retrying Cloud KMS for 30 seconds after a failed key load, so a KMS outage cannot turn requests to the public
+`/.well-known/jwks.json` into a stream of KMS calls. URL-encode KMS page tokens and keep the interrupt flag when a KMS
+call is interrupted. Pull request versions still generate one local key per instance: when a candidate runs more than
+one instance, a canary token from one instance only verifies against the key set that same instance serves.
+
 ## 3.25.0
 
 Publish RS256 verification keys at `GET /.well-known/jwks.json`, read from the Cloud KMS key `trevorism-keys/token-signing/access-token`

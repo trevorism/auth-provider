@@ -98,6 +98,40 @@ class KmsTokenSignerTest {
         assertThrows(SignatureException) { Jwts.parser().verifyWith(kms.publicKeys[VERSION_1]).build().parseSignedClaims(token) }
     }
 
+    @Test
+    void testAFailedLoadIsNotRetriedUntilTheBackoffElapses() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        kms.listingFails = true
+        MutableClock clock = new MutableClock(NOW)
+        KmsTokenSigner signer = new KmsTokenSigner(kms, clock)
+
+        SigningException first = assertThrows(SigningException) { signer.publishedKeys() }
+        assert first.cause instanceof IOException
+        clock.now = NOW + KmsTokenSigner.FAILURE_BACKOFF
+        SigningException suppressed = assertThrows(SigningException) { signer.publishedKeys() }
+        assert suppressed.message.contains("SERVICE_DISABLED")
+        assert kms.listCalls == 1
+
+        clock.now = NOW + KmsTokenSigner.FAILURE_BACKOFF + Duration.ofSeconds(1)
+        assertThrows(SigningException) { signer.publishedKeys() }
+        assert kms.listCalls == 2
+    }
+
+    @Test
+    void testRecoversOnceKmsAnswersAfterTheBackoff() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        kms.listingFails = true
+        MutableClock clock = new MutableClock(NOW)
+        KmsTokenSigner signer = new KmsTokenSigner(kms, clock)
+        assertThrows(SigningException) { signer.publishedKeys() }
+
+        kms.listingFails = false
+        clock.now = NOW + KmsTokenSigner.FAILURE_BACKOFF + Duration.ofSeconds(1)
+
+        assert signer.publishedKeys()*.version == [VERSION_1]
+        assert verifiesWith(signer.sign([sub: "alice"]), kms.publicKeys[VERSION_1])
+    }
+
     private static boolean verifiesWith(String token, RSAPublicKey key) {
         return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).payload.subject == "alice"
     }
@@ -136,6 +170,7 @@ class KmsTokenSignerTest {
         final List<String> signedWith = []
         int listCalls = 0
         boolean signWithWrongKey = false
+        boolean listingFails = false
 
         FakeKms(Map<String, Instant> versions) {
             this.versions = versions
@@ -150,6 +185,9 @@ class KmsTokenSignerTest {
         Map<String, Instant> listEnabledVersions(String cryptoKeyName) {
             assert cryptoKeyName == KmsTokenSigner.ACCESS_TOKEN_KEY
             listCalls++
+            if (listingFails) {
+                throw new IOException("KMS call GET failed with 403: SERVICE_DISABLED")
+            }
             return versions
         }
 
