@@ -5,6 +5,7 @@ import com.google.gson.Gson
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.X509EncodedKeySpec
@@ -29,13 +30,17 @@ class RestKmsClient implements KmsClient {
         Map<String, Instant> versions = [:]
         String pageToken = ""
         while (true) {
-            Map page = get("${cryptoKeyName}/cryptoKeyVersions?filter=state%3DENABLED&pageSize=100&pageToken=${pageToken}")
+            Map page = get(enabledVersionsPath(cryptoKeyName, pageToken))
             page.cryptoKeyVersions.each { Map version -> versions.put(version.name as String, Instant.parse(version.createTime as String)) }
             pageToken = page.nextPageToken ?: ""
             if (!pageToken) {
                 return versions
             }
         }
+    }
+
+    static String enabledVersionsPath(String cryptoKeyName, String pageToken) {
+        return "${cryptoKeyName}/cryptoKeyVersions?filter=state%3DENABLED&pageSize=100&pageToken=${URLEncoder.encode(pageToken, StandardCharsets.UTF_8)}"
     }
 
     @Override
@@ -72,7 +77,7 @@ class RestKmsClient implements KmsClient {
     }
 
     private Map send(HttpRequest request) {
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        HttpResponse<String> response = sendInterruptibly(request)
         if (response.statusCode() != 200) {
             throw new SigningException("KMS call ${request.method()} ${request.uri().path} failed with ${response.statusCode()}: ${response.body()}")
         }
@@ -82,7 +87,7 @@ class RestKmsClient implements KmsClient {
     private String currentAccessToken() {
         if (!accessToken || Instant.now().isAfter(accessTokenExpiry - TOKEN_REFRESH_MARGIN)) {
             HttpRequest request = HttpRequest.newBuilder(URI.create(METADATA_TOKEN_URL)).timeout(TIMEOUT).header("Metadata-Flavor", "Google").GET().build()
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            HttpResponse<String> response = sendInterruptibly(request)
             if (response.statusCode() != 200) {
                 throw new SigningException("Metadata server refused an access token with ${response.statusCode()}")
             }
@@ -91,6 +96,15 @@ class RestKmsClient implements KmsClient {
             accessTokenExpiry = Instant.now().plusSeconds((token.expires_in as Number).longValue())
         }
         return accessToken
+    }
+
+    private HttpResponse<String> sendInterruptibly(HttpRequest request) {
+        try {
+            return httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt()
+            throw new SigningException("Interrupted while calling ${request.uri().host}", e)
+        }
     }
 
     private static long crc32c(byte[] bytes) {

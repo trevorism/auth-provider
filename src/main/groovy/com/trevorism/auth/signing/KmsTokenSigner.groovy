@@ -10,11 +10,14 @@ class KmsTokenSigner implements TokenSigner {
     static final String ACCESS_TOKEN_KEY = "projects/trevorism-keys/locations/us-east4/keyRings/token-signing/cryptoKeys/access-token"
     static final Duration PUBLICATION_DELAY = Duration.ofHours(1)
     static final Duration CACHE_LIFETIME = Duration.ofMinutes(5)
+    static final Duration FAILURE_BACKOFF = Duration.ofSeconds(30)
 
     private final KmsClient kmsClient
     private final Clock clock
     private volatile List<SigningKey> cachedKeys = []
     private volatile Instant cachedAt = Instant.EPOCH
+    private volatile String lastFailure
+    private volatile Instant lastFailureAt = Instant.EPOCH
 
     KmsTokenSigner(KmsClient kmsClient, Clock clock) {
         this.kmsClient = kmsClient
@@ -24,11 +27,22 @@ class KmsTokenSigner implements TokenSigner {
     @Override
     List<SigningKey> publishedKeys() {
         Instant now = clock.instant()
-        if (cachedKeys.isEmpty() || now.isAfter(cachedAt + CACHE_LIFETIME)) {
+        if (!cachedKeys.isEmpty() && !now.isAfter(cachedAt + CACHE_LIFETIME)) {
+            return cachedKeys
+        }
+        if (lastFailure && !now.isAfter(lastFailureAt + FAILURE_BACKOFF)) {
+            throw new SigningException("Not retrying KMS until ${lastFailureAt + FAILURE_BACKOFF}; last failure: ${lastFailure}")
+        }
+        try {
             cachedKeys = loadEnabledKeys()
             cachedAt = now
+            lastFailure = null
+            return cachedKeys
+        } catch (Exception e) {
+            lastFailure = e.message
+            lastFailureAt = now
+            throw e instanceof SigningException ? e : new SigningException("Unable to load signing keys from KMS", e)
         }
-        return cachedKeys
     }
 
     @Override
