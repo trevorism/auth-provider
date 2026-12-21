@@ -1,3 +1,8 @@
+## 3.23.0
+
+Refuse an app's token when removing an app, as registering an app and rotating its secret already do. Platform admins
+and tenant admins still remove apps; a tenant admin can remove any app in their tenant.
+
 ## 3.22.0
 
 Require a platform admin to activate, deactivate, delete or change the permissions of an account outside any tenant.

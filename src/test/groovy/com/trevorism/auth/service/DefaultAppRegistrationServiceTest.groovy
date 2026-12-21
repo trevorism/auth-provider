@@ -1,6 +1,7 @@
 package com.trevorism.auth.service
 
 import com.trevorism.auth.bean.TenantTokenSecureHttpClientProvider
+import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.data.Repository
 import com.trevorism.data.model.filtering.ComplexFilter
@@ -50,8 +51,63 @@ class DefaultAppRegistrationServiceTest {
     void testRemoveRegisteredApp() {
         DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
         service.repository = new TestAppRepository()
-        assert service.removeRegisteredApp("5721612393381888")
-        assert !service.removeRegisteredApp("4")
+        assert service.removeRegisteredApp("5721612393381888", caller(Roles.ADMIN, null))
+        assert !service.removeRegisteredApp("4", caller(Roles.ADMIN, null))
+    }
+
+    @Test
+    void testAnAppCannotRemoveAnApp() {
+        List<String> removed = []
+        DefaultAppRegistrationService service = serviceRemovingInto(removed)
+
+        assertThrows(AuthException) { service.removeRegisteredApp("app-1", caller(Roles.SYSTEM, null)) }
+        assertThrows(AuthException) { service.removeRegisteredApp("app-1", caller(Roles.SYSTEM, "t1")) }
+        assert removed.isEmpty()
+    }
+
+    @Test
+    void testAnAppCannotRegisterAnAppOrRotateItsSecret() {
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
+        service.repository = new TestAppRepository()
+        App existing = new App(id: "5721612393381888", clientId: "fc64fb13-216d-4592-8bc9-79f087e14f9a")
+
+        assertThrows(AuthException) { service.registerApp(new App(appName: "another"), caller(Roles.SYSTEM, null)) }
+        assertThrows(AuthException) { service.generateClientSecret(existing, caller(Roles.SYSTEM, null)) }
+    }
+
+    @Test
+    void testAPlatformAdministratorRemovesAnApp() {
+        List<String> removed = []
+
+        serviceRemovingInto(removed).removeRegisteredApp("app-1", caller(Roles.ADMIN, null))
+
+        assert removed == ["app-1"]
+    }
+
+    @Test
+    void testATenantAdminRemovesAnAppWhoseRecordNamesNoTenant() {
+        List<String> removed = []
+
+        serviceRemovingInto(removed).removeRegisteredApp("app-1", caller(Roles.TENANT_ADMIN, "t1"))
+
+        assert removed == ["app-1"]
+    }
+
+    private static DefaultAppRegistrationService serviceRemovingInto(List<String> removed) {
+        DefaultAppRegistrationService service = new DefaultAppRegistrationService(recordingProvider(), callerIn(null))
+        service.repository = [
+                get   : { String id -> new App(id: id, clientId: "client-" + id) },
+                delete: { String id ->
+                    removed << id
+                    return new App(id: id)
+                }
+        ] as Repository<App>
+        return service
+    }
+
+    private static Authentication caller(String role, String tenant) {
+        Map attributes = tenant ? [tenant: tenant] : [:]
+        return [getRoles: { [role] }, getAttributes: { attributes }] as Authentication
     }
 
     @Test

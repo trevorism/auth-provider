@@ -47,7 +47,8 @@ class DefaultAppRegistrationService implements AppRegistrationService{
     }
 
     @Override
-    App removeRegisteredApp(String id) {
+    App removeRegisteredApp(String id, Authentication authentication) {
+        requireAppAdministrator(authentication)
         App app = repository.delete(id)
         return cleanApp(app)
     }
@@ -151,15 +152,19 @@ class DefaultAppRegistrationService implements AppRegistrationService{
     }
 
     static void validateAppRegistration(Authentication authentication, App app) {
-        String role = authentication.getRoles().first().toString()
-        if (role != Roles.ADMIN && role != Roles.TENANT_ADMIN) {
-            if (role == Roles.SYSTEM)
-                throw new AuthException("Apps cannot register other apps, only administrator users may do this.")
-            throw new AuthException("User is not authorized to work with apps")
-        }
+        requireAppAdministrator(authentication)
         String tenant = authentication.getAttributes().get("tenant")
         if (tenant && tenant != app.tenantGuid) {
             throw new AuthException("Tenant Admins may only work with apps for their tenant")
+        }
+    }
+
+    private static void requireAppAdministrator(Authentication authentication) {
+        String role = authentication.getRoles().first().toString()
+        if (role != Roles.ADMIN && role != Roles.TENANT_ADMIN) {
+            if (role == Roles.SYSTEM)
+                throw new AuthException("Apps cannot manage other apps, only administrator users may do this.")
+            throw new AuthException("User is not authorized to work with apps")
         }
     }
 }
