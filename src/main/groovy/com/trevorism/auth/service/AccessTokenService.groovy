@@ -8,6 +8,7 @@ import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
+import com.trevorism.auth.signing.TokenSigner
 import com.trevorism.secure.Roles
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
@@ -36,8 +37,26 @@ class AccessTokenService implements TokenService {
     private TenantUserService tenantUserService
     @Inject
     private AppRegistrationService appRegistrationService
+    @Inject
+    private TokenSigner tokenSigner
 
     private PropertiesProvider propertiesProvider = new ClasspathBasedPropertiesProvider()
+
+    @Override
+    String issueCanaryToken(String subject) {
+        long issuedAt = Instant.now().epochSecond
+        Map<String, Object> claims = [
+                sub       : subject,
+                iss       : "https://trevorism.com",
+                aud       : ["trevorism.com"],
+                iat       : issuedAt,
+                exp       : issuedAt + FIFTEEN_MINUTES_IN_SECONDS,
+                jti       : UUID.randomUUID().toString(),
+                role      : Roles.SYSTEM,
+                entityType: TokenRequest.APP_TYPE
+        ]
+        return tokenSigner.sign(claims)
+    }
 
     @Override
     Identity getValidatedIdentity(TokenRequest tokenRequest) {

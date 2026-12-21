@@ -1,3 +1,11 @@
+## 3.25.0
+
+Publish RS256 verification keys at `GET /.well-known/jwks.json`, read from the Cloud KMS key `trevorism-keys/token-signing/access-token`
+when running as the `token-signer` service account. Pull request versions and local runs publish an ephemeral key that
+production never trusts. Add `POST /token/canary` for admins: a 15 minute RS256 system token for checking that services
+accept the new format. Run as the `token-signer` service account; pull request versions still run as the default App Engine
+account. Access, internal and refresh tokens are still HS512.
+
 ## 3.24.0
 
 Let a user read only their own account through `GET /user/{id}`; admins, apps and tenant admins can still read any

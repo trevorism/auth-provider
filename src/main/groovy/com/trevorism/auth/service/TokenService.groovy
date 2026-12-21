@@ -17,4 +17,5 @@ interface TokenService {
     Claims validateRefreshToken(String refreshToken)
     String issueInternalToken(Identity identity, String audience, String tenantId)
     String issueTokenFromOauthProvider(SupportedOauth2Provider provider, Jws<Claims> claims, String tenantId)
+    String issueCanaryToken(String subject)
 }

@@ -198,6 +198,16 @@ class TokenControllerTest {
         assert !tokenController.isRedirectAllowed("https://nope.example.org/api/auth/callback").allowed
     }
 
+    @Test
+    void testCanaryTokenIsIssuedToTheCallingAdmin() {
+        TokenController tokenController = new TokenController()
+        String issuedTo = null
+        tokenController.tokenService = [issueCanaryToken: { String subject -> issuedTo = subject; FAKE_TOKEN }] as TokenService
+
+        assert tokenController.createCanaryToken(fakeAuthentication()) == FAKE_TOKEN
+        assert issuedTo == "tester"
+    }
+
     private static Authentication fakeAuthentication() {
         return [getName: { -> "tester" }, getRoles: { -> [Roles.USER] }, getAttributes: { -> [:] }] as Authentication
     }
