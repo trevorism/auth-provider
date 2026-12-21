@@ -1,3 +1,8 @@
+## 3.24.0
+
+Let a user read only their own account through `GET /user/{id}`; admins, apps and tenant admins can still read any
+account they can list. Accept only numeric ids on `GET /user/{id}`, `GET /app/{id}` and `DELETE /app/{id}`.
+
 ## 3.23.0
 
 Refuse an app's token when removing an app, as registering an app and rotating its secret already do. Platform admins

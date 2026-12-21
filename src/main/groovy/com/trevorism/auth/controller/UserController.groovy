@@ -37,8 +37,12 @@ class UserController {
     @Operation(summary = "Get a user by id **Secure")
     @Get(value = "/{id}", produces = MediaType.APPLICATION_JSON)
     @Secure(value = Roles.USER, permissions = Permissions.READ)
-    User getUser(String id) {
-        passThruUserService.getUser(id)
+    User getUser(long id, Authentication authentication) {
+        String userId = String.valueOf(id)
+        if (Roles.USER in authentication.roles && authentication.attributes.get("id") != userId) {
+            throw new AuthException("Users may only read their own account")
+        }
+        passThruUserService.getUser(userId)
     }
 
     @Tag(name = "User Operations")
