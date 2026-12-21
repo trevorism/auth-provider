@@ -134,6 +134,48 @@ class UserControllerTest {
         assert deleted == ["id-alice"]
     }
 
+    @Test
+    void testAUserReadsTheirOwnAccount() {
+        List<String> reads = []
+
+        User user = controllerThatReads(reads).getUser(42L, callerWithId(Roles.USER, "42"))
+
+        assert user.id == "42"
+        assert reads == ["42"]
+    }
+
+    @Test
+    void testAUserCannotReadAnotherAccount() {
+        List<String> reads = []
+
+        assertThrows(AuthException, () -> controllerThatReads(reads).getUser(43L, callerWithId(Roles.USER, "42")))
+        assert reads.isEmpty()
+    }
+
+    @Test
+    void testCallersThatCanListAccountsReadAnyAccount() {
+        [Roles.ADMIN, Roles.SYSTEM, Roles.TENANT_ADMIN].each { String role ->
+            List<String> reads = []
+
+            controllerThatReads(reads).getUser(43L, callerWithId(role, "42"))
+
+            assert reads == ["43"]
+        }
+    }
+
+    private static UserController controllerThatReads(List<String> reads) {
+        UserController controller = new UserController()
+        controller.passThruUserService = [getUser: { String id ->
+            reads << id
+            return new User(id: id)
+        }] as UserService
+        return controller
+    }
+
+    private static Authentication callerWithId(String role, String id) {
+        return [getRoles: { [role] }, getAttributes: { [id: id] }] as Authentication
+    }
+
     private static UserController controllerThatDeletes(List<String> deleted) {
         UserController controller = new UserController()
         controller.passThruUserService = [

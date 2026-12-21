@@ -38,16 +38,16 @@ class AppController {
     @Operation(summary = "Get an app by Id **Secure")
     @Get(value = "/{id}", produces = MediaType.APPLICATION_JSON)
     @Secure(Roles.TENANT_ADMIN)
-    App getApp(String id) {
-        appRegistrationService.getRegisteredApp(id)
+    App getApp(long id) {
+        appRegistrationService.getRegisteredApp(String.valueOf(id))
     }
 
     @Tag(name = "App Operations")
     @Operation(summary = "Remove an app by Id **Secure")
     @Delete(value = "/{id}", produces = MediaType.APPLICATION_JSON)
     @Secure(Roles.TENANT_ADMIN)
-    App removeApp(String id, Authentication authentication) {
-        App app = appRegistrationService.getRegisteredApp(id)
+    App removeApp(long id, Authentication authentication) {
+        App app = appRegistrationService.getRegisteredApp(String.valueOf(id))
         appRegistrationService.removeRegisteredApp(app.id, authentication)
     }
 
