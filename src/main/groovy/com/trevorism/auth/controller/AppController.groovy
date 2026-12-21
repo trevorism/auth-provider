@@ -46,9 +46,9 @@ class AppController {
     @Operation(summary = "Remove an app by Id **Secure")
     @Delete(value = "/{id}", produces = MediaType.APPLICATION_JSON)
     @Secure(Roles.TENANT_ADMIN)
-    App removeApp(String id) {
+    App removeApp(String id, Authentication authentication) {
         App app = appRegistrationService.getRegisteredApp(id)
-        appRegistrationService.removeRegisteredApp(app.id)
+        appRegistrationService.removeRegisteredApp(app.id, authentication)
     }
 
     @Tag(name = "App Operations")
