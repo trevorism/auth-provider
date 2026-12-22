@@ -1,3 +1,11 @@
+## 3.26.1
+
+Serve signing keys without waiting on Cloud KMS. Keys load at startup and in `/_ah/warmup`, refresh in the background
+every 5 minutes, and stay in use for up to an hour while KMS fails. Concurrent loads on a cold instance share one KMS
+call, and an answer with no enabled versions is cached like any other. Before this, every request that found the
+5-minute cache expired reloaded from KMS on the request thread, so a burst of verifiers fetching
+`/.well-known/jwks.json` waited up to 4.8 seconds and some gave up at their 5-second timeout.
+
 ## 3.26.0
 
 Verify access tokens with the shared `TokenVerifier` (micronaut-utility-beans 2.3.0): RS256 tokens signed by a key in
