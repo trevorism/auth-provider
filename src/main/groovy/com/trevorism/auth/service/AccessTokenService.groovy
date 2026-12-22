@@ -20,6 +20,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
 import java.security.Key
+import java.time.Duration
 import java.time.Instant
 
 @jakarta.inject.Singleton
@@ -32,6 +33,7 @@ class AccessTokenService implements TokenService {
     public static final int TWO_HOURS_IN_SECONDS = 60 * 60 * 2
     public static final String REFRESH_AUDIENCE = "refresh_auth.trevorism.com"
     public static final String AUTH_SERVICE_ENTITY_TYPE = "auth"
+    private static final Duration LONGEST_REFRESH_LIFETIME = Duration.ofSeconds(ONE_DAY_IN_SECONDS).plusMinutes(1)
 
     @Inject
     private TenantUserService tenantUserService
@@ -179,7 +181,17 @@ class AccessTokenService implements TokenService {
         if (claims.get("entityType", String) != TokenRequest.REFRESH_TYPE) {
             throw new AuthException("Invalid refresh token")
         }
+        if (outlivesRefreshLifetime(claims)) {
+            log.warn("Accepted a refresh token for ${claims.subject} that outlives a day: issued ${claims.issuedAt?.toInstant()}, expires ${claims.expiration?.toInstant()}")
+        }
         return claims
+    }
+
+    static boolean outlivesRefreshLifetime(Claims claims) {
+        if (!claims.issuedAt || !claims.expiration) {
+            return true
+        }
+        return Duration.between(claims.issuedAt.toInstant(), claims.expiration.toInstant()) > LONGEST_REFRESH_LIFETIME
     }
 
     @Override

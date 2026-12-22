@@ -1,3 +1,9 @@
+## 3.26.2
+
+Warn when a refresh token that outlives a day, or lacks an issue or expiry time, is redeemed or handed off. The
+warning names the subject and the token's issue and expiry times, never the token. auth only issues day-long refresh
+tokens, so the warnings find any minted elsewhere while they still work, ahead of refusing them.
+
 ## 3.26.1
 
 Serve signing keys without waiting on Cloud KMS. Keys load at startup and in `/_ah/warmup`, refresh in the background

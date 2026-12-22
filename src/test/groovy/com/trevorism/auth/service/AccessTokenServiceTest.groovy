@@ -236,6 +236,52 @@ class AccessTokenServiceTest {
     }
 
     @Test
+    void testRefreshTokenIssuedByAuthDoesNotOutliveTheRefreshLifetime() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+
+        String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), null)
+
+        assert !AccessTokenService.outlivesRefreshLifetime(parseClaims(refreshToken))
+    }
+
+    @Test
+    void testRefreshLifetimeToleratesSecondTruncation() {
+        Instant issuedAt = Instant.now()
+        assert !AccessTokenService.outlivesRefreshLifetime(lifetimeClaims(issuedAt, issuedAt.plusSeconds(AccessTokenService.ONE_DAY_IN_SECONDS + 1)))
+    }
+
+    @Test
+    void testRefreshTokenLivingLongerThanADayOutlivesTheRefreshLifetime() {
+        Instant issuedAt = Instant.now()
+        assert AccessTokenService.outlivesRefreshLifetime(lifetimeClaims(issuedAt, issuedAt.plus(25, ChronoUnit.HOURS)))
+        assert AccessTokenService.outlivesRefreshLifetime(lifetimeClaims(issuedAt, issuedAt.plus(365, ChronoUnit.DAYS)))
+    }
+
+    @Test
+    void testRefreshTokenWithoutIssueOrExpiryTimeOutlivesTheRefreshLifetime() {
+        Instant now = Instant.now()
+        assert AccessTokenService.outlivesRefreshLifetime(lifetimeClaims(null, now.plus(1, ChronoUnit.HOURS)))
+        assert AccessTokenService.outlivesRefreshLifetime(lifetimeClaims(now, null))
+    }
+
+    @Test
+    void testValidateRefreshTokenStillAcceptsALongLivedToken() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        Instant issuedAt = Instant.now()
+        String refreshToken = Jwts.builder()
+                .subject("agent")
+                .issuedAt(Date.from(issuedAt))
+                .expiration(Date.from(issuedAt.plus(365, ChronoUnit.DAYS)))
+                .claims([entityType: TokenRequest.REFRESH_TYPE])
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY)))
+                .compact()
+
+        assert accessTokenService.validateRefreshToken(refreshToken).subject == "agent"
+    }
+
+    @Test
     void testUserRecordInATenantClaimingNoTenantIsRefused() {
         AccessTokenService accessTokenService = serviceSigningInUser(new User(id: "1", username: "alice", admin: true, active: true))
         assert !accessTokenService.getValidatedIdentity(signInRequest(TokenRequest.USER_TYPE, "t1"))
@@ -402,6 +448,13 @@ class AccessTokenServiceTest {
     private static Jws<Claims> signInClaims(Map values) {
         Claims claims = Jwts.claims().add(values).build()
         return [getPayload: { -> claims }] as Jws<Claims>
+    }
+
+    private static Claims lifetimeClaims(Instant issuedAt, Instant expiration) {
+        return Jwts.claims()
+                .issuedAt(issuedAt ? Date.from(issuedAt) : null)
+                .expiration(expiration ? Date.from(expiration) : null)
+                .build()
     }
 
     private static Claims parseClaims(String token) {
