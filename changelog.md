@@ -1,3 +1,8 @@
+## 3.26.0
+
+Verify access tokens with the shared `TokenVerifier` (micronaut-utility-beans 2.3.0): RS256 tokens signed by a key in
+auth's published key set are accepted alongside legacy HS512 tokens, which still need `signingKey`.
+
 ## 3.25.1
 
 Stop retrying Cloud KMS for 30 seconds after a failed key load, so a KMS outage cannot turn requests to the public
