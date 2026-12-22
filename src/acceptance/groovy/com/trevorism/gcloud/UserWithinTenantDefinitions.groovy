@@ -1,5 +1,8 @@
 package com.trevorism.gcloud
 
+import com.trevorism.ClaimProperties
+import com.trevorism.PropertiesProvider
+import com.trevorism.TokenVerifier
 import com.trevorism.auth.model.RegistrationRequest
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
@@ -12,6 +15,7 @@ this.metaClass.mixin(io.cucumber.groovy.EN)
 
 User createdUser
 String userToken
+String refreshToken
 String baseUrl = System.getenv("ACCEPTANCE_BASE_URL") ?: "https://auth.trevorism.com"
 
 String anonymousUsername
@@ -120,7 +124,21 @@ Then(/a token is successfully obtained/) {  ->
 
 
 Then(/the token is well formed/) {  ->
-    def entity = TestContext.adminClient.get("https://endpoint-tester.testing.trevorism.com/permission/internal", ["Authorization": "bearer $userToken".toString()])
-    assert entity.value
+    String jwksUrl = "${baseUrl}/.well-known/jwks.json"
+    TokenVerifier verifier = TokenVerifier.create({ String name -> name == TokenVerifier.JWKS_URL_PROPERTY ? jwksUrl : null } as PropertiesProvider)
+    ClaimProperties claims = verifier.verify(userToken)
+    assert claims.subject == "zz_testuser"
+    assert claims.role == "user"
+    assert claims.tenant == TestContext.testTenant.guid
+    assert claims.audience.contains("testing.trevorism.com")
+}
 
+When(/the user requests a refresh token/) {  ->
+    TokenRequest tokenRequest = new TokenRequest(id: "zz_testuser", password: "zz-password-123", tenantGuid: TestContext.testTenant.guid,
+            audience: "testing.trevorism.com", type: TokenRequest.USER_TYPE)
+    refreshToken = new JsonHttpClient().post("${baseUrl}/token/refresh", TestContext.gson.toJson(tokenRequest))
+}
+
+When(/the refresh token is redeemed for a token/) {  ->
+    userToken = new JsonHttpClient().post("${baseUrl}/token/refresh/redeem", TestContext.gson.toJson([refreshToken: refreshToken]))
 }

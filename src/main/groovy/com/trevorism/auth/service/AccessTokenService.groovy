@@ -7,9 +7,9 @@ import com.trevorism.auth.model.App
 import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
-import com.trevorism.auth.model.User
-import com.trevorism.auth.signing.TokenSigner
-import com.trevorism.secure.Roles
+import com.trevorism.auth.signing.RefreshJws
+import com.trevorism.auth.signing.RefreshTokenMac
+import com.trevorism.auth.signing.SigningException
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
@@ -21,19 +21,16 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
 import java.security.Key
+import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 
 @jakarta.inject.Singleton
 class AccessTokenService implements TokenService {
 
     private static final Logger log = LoggerFactory.getLogger(AccessTokenService)
 
-    public static final int FIFTEEN_MINUTES_IN_SECONDS = 60 * 15
     public static final int ONE_DAY_IN_SECONDS = 60 * 60 * 24
-    public static final int TWO_HOURS_IN_SECONDS = 60 * 60 * 2
     public static final String REFRESH_AUDIENCE = "refresh_auth.trevorism.com"
-    public static final String AUTH_SERVICE_ENTITY_TYPE = "auth"
     private static final Duration LONGEST_REFRESH_LIFETIME = Duration.ofSeconds(ONE_DAY_IN_SECONDS).plusMinutes(1)
 
     @Inject
@@ -41,24 +38,16 @@ class AccessTokenService implements TokenService {
     @Inject
     private AppRegistrationService appRegistrationService
     @Inject
-    private TokenSigner tokenSigner
+    private AccessTokenMinter accessTokenMinter
+    @Inject
+    private RefreshTokenMac refreshTokenMac
 
     private PropertiesProvider propertiesProvider = new ClasspathBasedPropertiesProvider()
+    private Clock clock = Clock.systemUTC()
 
     @Override
     String issueCanaryToken(String subject) {
-        long issuedAt = Instant.now().epochSecond
-        Map<String, Object> claims = [
-                sub       : subject,
-                iss       : "https://trevorism.com",
-                aud       : ["trevorism.com"],
-                iat       : issuedAt,
-                exp       : issuedAt + FIFTEEN_MINUTES_IN_SECONDS,
-                jti       : UUID.randomUUID().toString(),
-                role      : Roles.SYSTEM,
-                entityType: TokenRequest.APP_TYPE
-        ]
-        return tokenSigner.sign(claims)
+        return accessTokenMinter.canaryToken(subject)
     }
 
     @Override
@@ -83,13 +72,7 @@ class AccessTokenService implements TokenService {
 
     @Override
     String issueToken(Identity identity, String audience) {
-        return signAccessToken(identity, createClaimsMap(identity), audience)
-    }
-
-    String issueAuthServiceToken(App authService, String audience) {
-        Map<String, String> claims = createClaimsMap(authService)
-        claims.put("entityType", AUTH_SERVICE_ENTITY_TYPE)
-        return signAccessToken(authService, claims, audience)
+        return accessTokenMinter.accessToken(identity, audience)
     }
 
     @Override
@@ -100,7 +83,7 @@ class AccessTokenService implements TokenService {
         }
         log.info("Issuing an auth service token for tenant ${tenantId ?: 'none'} to ${caller.name}")
         App authService = new App(id: caller.attributes.get("id"), clientId: caller.name, active: true, tenantGuid: tenantId)
-        return issueAuthServiceToken(authService, audience)
+        return accessTokenMinter.authServiceToken(authService, audience)
     }
 
     boolean isOwnApp(Authentication caller) {
@@ -109,72 +92,28 @@ class AccessTokenService implements TokenService {
         return ownClientId && caller?.name == ownClientId && attributes.get("type") == TokenRequest.APP_TYPE && !attributes.get("tenant")
     }
 
-    private String signAccessToken(Identity identity, Map<String, String> claims, String audience) {
-        Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
-        String audienceClaim = audience ?: "trevorism.com"
-        return Jwts.builder()
-                .subject(identity.getIdentifer())
-                .issuer("https://trevorism.com")
-                .issuedAt(new Date())
-                .expiration(Date.from(Instant.now().plusSeconds(FIFTEEN_MINUTES_IN_SECONDS)))
-                .audience().add(audienceClaim).and()
-                .claims(claims)
-                .signWith(key)
-                .compressWith(Jwts.ZIP.GZIP)
-                .compact()
-
-    }
-
-    private static LinkedHashMap<String, String> createClaimsMap(Identity identity) {
-        Map claims = ["role": getRoleForIdentity(identity), "dbId": identity.id, "entityType": getTypeForIdentity(identity)]
-        if (identity.tenantGuid) {
-            claims.put("tenant", identity.tenantGuid)
-        }
-        if (identity.permissions) {
-            claims.put("permissions", identity.permissions)
-        }
-        return claims
-    }
-
-    private static String getRoleForIdentity(Identity identity) {
-        String role = Roles.SYSTEM
-        if (identity instanceof User) {
-            role = Roles.USER
-            if (identity.admin) {
-                if(identity.getTenantGuid()){
-                    role = Roles.TENANT_ADMIN
-                }
-                else{
-                    role = Roles.ADMIN
-                }
-            }
-        }
-        return role
-    }
-
     @Override
     String issueRefreshToken(Identity identity, String audience) {
-        if(getTypeForIdentity(identity) != TokenRequest.USER_TYPE) {
+        if(AccessTokenMinter.typeOf(identity) != TokenRequest.USER_TYPE) {
             throw new AuthException("Invalid identity type for refresh token")
         }
 
-        Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
-        String type = TokenRequest.REFRESH_TYPE
-        Map<String,?> claims = ["dbId": identity.id, "entityType": type, "targetAudience": audience ?: "trevorism.com"]
+        long issuedAt = clock.instant().epochSecond
+        Map<String, Object> claims = [
+                sub           : identity.getIdentifer(),
+                iss           : AccessTokenMinter.ISSUER,
+                aud           : [REFRESH_AUDIENCE],
+                iat           : issuedAt,
+                exp           : issuedAt + ONE_DAY_IN_SECONDS,
+                jti           : UUID.randomUUID().toString(),
+                dbId          : identity.id,
+                entityType    : TokenRequest.REFRESH_TYPE,
+                targetAudience: audience ?: AccessTokenMinter.DEFAULT_AUDIENCE
+        ]
         if (identity.tenantGuid) {
             claims.put("tenant", identity.tenantGuid)
         }
-
-        return Jwts.builder()
-                .subject(identity.getIdentifer())
-                .issuer("https://trevorism.com")
-                .issuedAt(new Date())
-                .expiration(Date.from(Instant.now().plusSeconds(ONE_DAY_IN_SECONDS)))
-                .audience().add(REFRESH_AUDIENCE).and()
-                .claims(claims)
-                .signWith(key)
-                .compressWith(Jwts.ZIP.GZIP)
-                .compact()
+        return RefreshJws.compact(claims, refreshTokenMac)
     }
 
     @Override
@@ -182,15 +121,13 @@ class AccessTokenService implements TokenService {
         if (!refreshToken) {
             throw new AuthException("Missing refresh token")
         }
-        Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
-
+        boolean legacy = !RefreshJws.carriesKeyId(refreshToken)
         Claims claims
         try {
-            claims = Jwts.parser()
-                    .verifyWith(key)
-                    .build()
-                    .parseSignedClaims(refreshToken)
-                    .payload
+            claims = legacy ? verifiedLegacyRefreshClaims(refreshToken) : verifiedRefreshClaims(refreshToken)
+        } catch (SigningException e) {
+            log.warn("Unable to verify a refresh token: ${e.message}")
+            throw new AuthException("Invalid or expired refresh token")
         } catch (Exception e) {
             log.debug("Refresh token rejected: ${e.message}")
             throw new AuthException("Invalid or expired refresh token")
@@ -203,7 +140,26 @@ class AccessTokenService implements TokenService {
             log.warn("Refused a refresh token for ${claims.subject} that outlives a day: issued ${claims.issuedAt?.toInstant()}, expires ${claims.expiration?.toInstant()}")
             throw new AuthException("Invalid refresh token")
         }
+        if (legacy) {
+            log.info("Accepted a legacy refresh token for ${claims.subject}, expiring ${claims.expiration.toInstant()}")
+        }
         return claims
+    }
+
+    private Claims verifiedRefreshClaims(String refreshToken) {
+        Claims claims = Jwts.claims().add(RefreshJws.verifiedClaims(refreshToken, refreshTokenMac)).build()
+        if (!claims.expiration || !clock.instant().isBefore(claims.expiration.toInstant())) {
+            throw new IllegalArgumentException("Refresh token has expired")
+        }
+        if (claims.issuer != AccessTokenMinter.ISSUER || !claims.audience?.contains(REFRESH_AUDIENCE)) {
+            throw new IllegalArgumentException("Refresh token was not issued by auth for refresh")
+        }
+        return claims
+    }
+
+    private Claims verifiedLegacyRefreshClaims(String refreshToken) {
+        Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
+        return Jwts.parser().verifyWith(key).build().parseSignedClaims(refreshToken).payload
     }
 
     static boolean outlivesRefreshLifetime(Claims claims) {
@@ -243,28 +199,7 @@ class AccessTokenService implements TokenService {
 
     @Override
     String issueInternalToken(Identity identity, String audience, String tenantId) {
-        Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
-
-        String aud = audience ?: "trevorism.com"
-        String type = getTypeForIdentity(identity)
-        Map claims = ["role": Roles.INTERNAL, "dbId": identity.id, "entityType": type]
-        if (tenantId) {
-            claims.put("tenant", tenantId)
-        }
-        if (identity.permissions != null) {
-            claims.put("permissions", identity.permissions)
-        }
-
-        return Jwts.builder()
-                .subject(identity.getIdentifer())
-                .issuer("https://trevorism.com")
-                .issuedAt(new Date())
-                .expiration(Date.from(Instant.now().plusSeconds(TWO_HOURS_IN_SECONDS)))
-                .audience().add(aud).and()
-                .claims(claims)
-                .signWith(key)
-                .compressWith(Jwts.ZIP.GZIP)
-                .compact()
+        return accessTokenMinter.internalToken(identity, audience, tenantId)
     }
 
     @Override
@@ -298,7 +233,4 @@ class AccessTokenService implements TokenService {
         return email.toLowerCase()
     }
 
-    private static String getTypeForIdentity(Identity identity) {
-        return identity instanceof User ? TokenRequest.USER_TYPE : TokenRequest.APP_TYPE
-    }
 }
