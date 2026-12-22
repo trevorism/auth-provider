@@ -67,3 +67,14 @@ Feature: Adding a new tenant application
     When the internal token is used to reset the password of an unknown user in another tenant
     Then the password reset is refused with status 400
     And the app is cleaned up afterwards
+
+  Scenario: A tenant app cannot get an auth service token
+    Given the auth application is alive
+    And the auth test tenant is registered
+    And an auth test tenant admin user is registered
+    And an app is registered with a clientId
+    And a client secret is requested for the registered app
+    And the registered app obtains a token
+    When the registered app requests an auth service token
+    Then the auth service token is refused
+    And the app is cleaned up afterwards

@@ -14,6 +14,7 @@ import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.io.Decoders
 import io.jsonwebtoken.security.Keys
+import io.micronaut.security.authentication.Authentication
 import org.junit.jupiter.api.Test
 
 import javax.crypto.SecretKey
@@ -266,7 +267,7 @@ class AccessTokenServiceTest {
     }
 
     @Test
-    void testValidateRefreshTokenStillAcceptsALongLivedToken() {
+    void testValidateRefreshTokenRefusesALongLivedToken() {
         AccessTokenService accessTokenService = new AccessTokenService()
         accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
         Instant issuedAt = Instant.now()
@@ -278,7 +279,74 @@ class AccessTokenServiceTest {
                 .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY)))
                 .compact()
 
-        assert accessTokenService.validateRefreshToken(refreshToken).subject == "agent"
+        AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(refreshToken))
+        assert exception.message == "Invalid refresh token"
+    }
+
+    @Test
+    void testRedeemRefusesALongLivedRefreshToken() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        accessTokenService.tenantUserService = [getIdentity: { TokenRequest req -> new User(username: "agent", active: true) }] as TenantUserService
+        Instant issuedAt = Instant.now()
+        String refreshToken = Jwts.builder()
+                .subject("agent")
+                .issuedAt(Date.from(issuedAt))
+                .claims([entityType: TokenRequest.REFRESH_TYPE])
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY)))
+                .compact()
+
+        assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(refreshToken))
+    }
+
+    @Test
+    void testOwnAppExchangesForAnAuthServiceTokenInTheRequestedTenant() {
+        AccessTokenService accessTokenService = exchangingService()
+
+        String token = accessTokenService.exchangeForAuthServiceToken(caller("authClientId", [type: TokenRequest.APP_TYPE, id: "5734899076038656"]), "tenant-1", "datastore.trevorism.com")
+
+        Claims claims = parseClaims(token)
+        assert claims.get("entityType") == AccessTokenService.AUTH_SERVICE_ENTITY_TYPE
+        assert claims.get("role") == Roles.SYSTEM
+        assert claims.get("dbId") == "5734899076038656"
+        assert claims.get("tenant") == "tenant-1"
+        assert claims.subject == "authClientId"
+        assert (claims.get("aud") as HashSet).contains("datastore.trevorism.com")
+    }
+
+    @Test
+    void testOwnAppExchangeWithoutTenantStaysOutsideTenants() {
+        AccessTokenService accessTokenService = exchangingService()
+
+        Claims claims = parseClaims(accessTokenService.exchangeForAuthServiceToken(caller("authClientId", [type: TokenRequest.APP_TYPE, id: "5734899076038656"]), null, null))
+
+        assert !claims.containsKey("tenant")
+        assert (claims.get("aud") as HashSet).contains("trevorism.com")
+    }
+
+    @Test
+    void testExchangeRefusesEveryCallerButAuthsOwnApp() {
+        AccessTokenService accessTokenService = exchangingService()
+
+        [
+                caller("otherClientId", [type: TokenRequest.APP_TYPE, id: "1"]),
+                caller("authClientId", [type: TokenRequest.USER_TYPE, id: "2"]),
+                caller("authClientId", [type: AccessTokenService.AUTH_SERVICE_ENTITY_TYPE, id: "5734899076038656"]),
+                caller("authClientId", [type: TokenRequest.APP_TYPE, id: "5734899076038656", tenant: "tenant-1"]),
+                null
+        ].each { Authentication refused ->
+            AuthException exception = assertThrows(AuthException, () -> accessTokenService.exchangeForAuthServiceToken(refused, "tenant-2", null))
+            assert exception.message == "Unable to issue an auth service token"
+        }
+    }
+
+    @Test
+    void testExchangeRefusesEveryoneWhenAuthHasNoClientId() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { String key -> key == "signingKey" ? TEST_SIGNING_KEY : null }] as PropertiesProvider
+
+        assert !accessTokenService.isOwnApp(caller(null, [type: TokenRequest.APP_TYPE]))
+        assert !accessTokenService.isOwnApp(caller("", [type: TokenRequest.APP_TYPE]))
     }
 
     @Test
@@ -448,6 +516,16 @@ class AccessTokenServiceTest {
     private static Jws<Claims> signInClaims(Map values) {
         Claims claims = Jwts.claims().add(values).build()
         return [getPayload: { -> claims }] as Jws<Claims>
+    }
+
+    private static AccessTokenService exchangingService() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.propertiesProvider = [getProperty: { String key -> [signingKey: TEST_SIGNING_KEY, clientId: "authClientId"][key] }] as PropertiesProvider
+        return accessTokenService
+    }
+
+    private static Authentication caller(String name, Map<String, Object> attributes) {
+        return [getName: { -> name }, getAttributes: { -> attributes }, getRoles: { -> [Roles.SYSTEM] }] as Authentication
     }
 
     private static Claims lifetimeClaims(Instant issuedAt, Instant expiration) {

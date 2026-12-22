@@ -15,6 +15,7 @@ import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.io.Decoders
 import io.jsonwebtoken.security.Keys
+import io.micronaut.security.authentication.Authentication
 import jakarta.inject.Inject
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -89,6 +90,23 @@ class AccessTokenService implements TokenService {
         Map<String, String> claims = createClaimsMap(authService)
         claims.put("entityType", AUTH_SERVICE_ENTITY_TYPE)
         return signAccessToken(authService, claims, audience)
+    }
+
+    @Override
+    String exchangeForAuthServiceToken(Authentication caller, String tenantId, String audience) {
+        if (!isOwnApp(caller)) {
+            log.warn("Refused an auth service token to ${caller?.name}: only auth's own app may exchange for one")
+            throw new AuthException("Unable to issue an auth service token")
+        }
+        log.info("Issuing an auth service token for tenant ${tenantId ?: 'none'} to ${caller.name}")
+        App authService = new App(id: caller.attributes.get("id"), clientId: caller.name, active: true, tenantGuid: tenantId)
+        return issueAuthServiceToken(authService, audience)
+    }
+
+    boolean isOwnApp(Authentication caller) {
+        String ownClientId = propertiesProvider.getProperty("clientId")
+        Map<String, Object> attributes = caller?.attributes ?: [:]
+        return ownClientId && caller?.name == ownClientId && attributes.get("type") == TokenRequest.APP_TYPE && !attributes.get("tenant")
     }
 
     private String signAccessToken(Identity identity, Map<String, String> claims, String audience) {
@@ -182,7 +200,8 @@ class AccessTokenService implements TokenService {
             throw new AuthException("Invalid refresh token")
         }
         if (outlivesRefreshLifetime(claims)) {
-            log.warn("Accepted a refresh token for ${claims.subject} that outlives a day: issued ${claims.issuedAt?.toInstant()}, expires ${claims.expiration?.toInstant()}")
+            log.warn("Refused a refresh token for ${claims.subject} that outlives a day: issued ${claims.issuedAt?.toInstant()}, expires ${claims.expiration?.toInstant()}")
+            throw new AuthException("Invalid refresh token")
         }
         return claims
     }

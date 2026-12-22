@@ -306,6 +306,16 @@ class KmsTokenSignerTest {
             return signer.sign()
         }
 
+        @Override
+        byte[] macSign(String versionName, byte[] data) {
+            throw new UnsupportedOperationException("Access token signing never computes a MAC")
+        }
+
+        @Override
+        boolean macVerify(String versionName, byte[] data, byte[] mac) {
+            throw new UnsupportedOperationException("Access token signing never verifies a MAC")
+        }
+
         private static byte[] sha256DigestInfo(byte[] digest) {
             byte[] prefix = [0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20] as byte[]
             ByteArrayOutputStream digestInfo = new ByteArrayOutputStream()

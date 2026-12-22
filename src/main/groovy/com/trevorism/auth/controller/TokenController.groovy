@@ -2,6 +2,7 @@ package com.trevorism.auth.controller
 
 import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.AllowedRedirectResponse
+import com.trevorism.auth.model.AuthServiceTokenRequest
 import com.trevorism.auth.model.HandoffRedeemRequest
 import com.trevorism.auth.model.HandoffRequest
 import com.trevorism.auth.model.HandoffResponse
@@ -66,6 +67,14 @@ class TokenController {
     String createCanaryToken(Authentication authentication) {
         log.info("Issuing an RS256 canary token to ${authentication.name}")
         return tokenService.issueCanaryToken(authentication.name)
+    }
+
+    @Tag(name = "Token Operations")
+    @Operation(summary = "Exchange auth's own app token for an auth service token. **Secure")
+    @Post(value = "/auth-service", produces = MediaType.TEXT_PLAIN, consumes = MediaType.APPLICATION_JSON)
+    @Secure(Roles.SYSTEM)
+    String createAuthServiceToken(@Body AuthServiceTokenRequest authServiceTokenRequest, Authentication authentication) {
+        return tokenService.exchangeForAuthServiceToken(authentication, authServiceTokenRequest?.tenantId, authServiceTokenRequest?.audience)
     }
 
     @Tag(name = "Token Operations")
