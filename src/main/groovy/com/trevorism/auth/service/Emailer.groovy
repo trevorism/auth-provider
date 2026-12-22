@@ -20,7 +20,7 @@ class Emailer {
     private Repository<Tenant> tenantRepository
 
     Emailer(TenantTokenSecureHttpClientProvider generateTokenSecureHttpClientProvider) {
-        SecureHttpClient secureHttpClient = generateTokenSecureHttpClientProvider.getSecureHttpClient(null, null)
+        SecureHttpClient secureHttpClient = generateTokenSecureHttpClientProvider.getSecureHttpClient(null)
         emailClient = new EmailClient(secureHttpClient)
         tenantRepository = new FastDatastoreRepository<>(Tenant, secureHttpClient)
     }

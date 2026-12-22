@@ -6,8 +6,14 @@ import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
+import com.trevorism.auth.signing.LocalRefreshTokenMac
 import com.trevorism.auth.signing.LocalTokenSigner
+import com.trevorism.auth.signing.RefreshJws
+import com.trevorism.auth.signing.RefreshTokenMac
+import com.trevorism.auth.signing.RsaJws
+import com.trevorism.auth.signing.SigningException
 import com.trevorism.PropertiesProvider
+import com.google.gson.Gson
 import com.trevorism.secure.Roles
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
@@ -17,7 +23,9 @@ import io.jsonwebtoken.security.Keys
 import io.micronaut.security.authentication.Authentication
 import org.junit.jupiter.api.Test
 
-import javax.crypto.SecretKey
+import java.nio.charset.StandardCharsets
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -26,11 +34,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows
 class AccessTokenServiceTest {
 
     public static final String TEST_SIGNING_KEY = "1234567890abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz"
+    static final LocalTokenSigner SIGNER = new LocalTokenSigner()
+    static final LocalRefreshTokenMac REFRESH_MAC = new LocalRefreshTokenMac()
+
+    static AccessTokenService signingService() {
+        AccessTokenService accessTokenService = new AccessTokenService()
+        accessTokenService.accessTokenMinter = new AccessTokenMinter(tokenSigner: SIGNER)
+        accessTokenService.refreshTokenMac = REFRESH_MAC
+        accessTokenService.propertiesProvider = [getProperty: { String key -> key == "signingKey" ? TEST_SIGNING_KEY : null }] as PropertiesProvider
+        return accessTokenService
+    }
 
     @Test
     void testIssueToken() {
-        TokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        TokenService accessTokenService = signingService()
         String token = accessTokenService.issueToken(new User(username: "testUsername"), "testAudience")
 
         assert token
@@ -39,8 +56,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testIssueTokenNullUserAudienceStillWorks() {
-        TokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        TokenService accessTokenService = signingService()
         String token = accessTokenService.issueToken(new User(), "")
 
         assert token
@@ -48,12 +64,11 @@ class AccessTokenServiceTest {
 
     @Test
     void testAuthServiceTokenIsMarkedAsTheAuthService() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
-        Claims claims = parseClaims(accessTokenService.issueAuthServiceToken(new App(id: "5734899076038656", clientId: "authClientId", tenantGuid: "tenant1"), null))
+        Claims claims = parseClaims(accessTokenService.accessTokenMinter.authServiceToken(new App(id: "5734899076038656", clientId: "authClientId", tenantGuid: "tenant1"), null))
 
-        assert claims.get("entityType") == AccessTokenService.AUTH_SERVICE_ENTITY_TYPE
+        assert claims.get("entityType") == AccessTokenMinter.AUTH_SERVICE_ENTITY_TYPE
         assert claims.get("role") == Roles.SYSTEM
         assert claims.get("dbId") == "5734899076038656"
         assert claims.get("tenant") == "tenant1"
@@ -62,8 +77,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testAppTokensAreNeverMarkedAsTheAuthService() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         Claims claims = parseClaims(accessTokenService.issueToken(new App(id: "5734899076038656", clientId: "authClientId"), null))
 
@@ -72,8 +86,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testInternalTokensAreNeverMarkedAsTheAuthService() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "5734899076038656", clientId: "authClientId"), null, "tenant1"))
 
@@ -82,8 +95,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testInternalTokenCarriesTheCallersPermissions() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "app1", clientId: "client1", permissions: "R"), null, "tenant1"))
 
@@ -92,8 +104,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testInternalTokenKeepsAnEmptyPermissionSet() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "app1", clientId: "client1", permissions: ""), null, null))
 
@@ -102,8 +113,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testInternalTokenForAnUnrestrictedCallerHasNoPermissionsClaim() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         Claims claims = parseClaims(accessTokenService.issueInternalToken(new App(id: "app1", clientId: "client1"), null, null))
 
@@ -112,8 +122,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testIssueRefreshToken() {
-        TokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        TokenService accessTokenService = signingService()
 
         String token = accessTokenService.issueRefreshToken(new User(), null)
         assert token
@@ -121,12 +130,11 @@ class AccessTokenServiceTest {
 
     @Test
     void testRefreshTokenAudienceIsPinned() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         String token = accessTokenService.issueRefreshToken(new User(username: "testUsername"), "service.trevorism.com")
 
-        Claims claims = parseClaims(token)
+        Claims claims = refreshClaims(token)
         assert (claims.get("aud") as HashSet).contains(AccessTokenService.REFRESH_AUDIENCE)
         assert !(claims.get("aud") as HashSet).contains("service.trevorism.com")
         assert claims.get("targetAudience") == "service.trevorism.com"
@@ -135,8 +143,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testRedeemRefreshTokenPreservesTargetAudience() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentity: {TokenRequest req -> new User(username: "testUsername", active: true) }] as TenantUserService
 
         String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), "service.trevorism.com")
@@ -150,8 +157,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testRedeemRejectsNonRefreshToken() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         String accessToken = accessTokenService.issueToken(new User(username: "testUsername"), "service.trevorism.com")
         assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(accessToken))
@@ -159,8 +165,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testRedeemThrowsWhenIdentityInactive() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentity: {TokenRequest req -> new User(username: "testUsername", active: false) }] as TenantUserService
 
         String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), null)
@@ -169,8 +174,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testRedeemThrowsWhenIdentityNotFound() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentity: {TokenRequest req -> null }] as TenantUserService
 
         String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), null)
@@ -179,8 +183,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testRedeemRejectsTamperedToken() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken("not.a.validtoken"))
     }
@@ -215,8 +218,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testValidateRefreshTokenReturnsClaims() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername", tenantGuid: "tenant-1"), null)
         Claims claims = accessTokenService.validateRefreshToken(refreshToken)
@@ -228,8 +230,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testValidateRefreshTokenDoesNotLeakParserMessage() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken("not.a.validtoken"))
         assert exception.message == "Invalid or expired refresh token"
@@ -238,12 +239,11 @@ class AccessTokenServiceTest {
 
     @Test
     void testRefreshTokenIssuedByAuthDoesNotOutliveTheRefreshLifetime() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
 
         String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), null)
 
-        assert !AccessTokenService.outlivesRefreshLifetime(parseClaims(refreshToken))
+        assert !AccessTokenService.outlivesRefreshLifetime(refreshClaims(refreshToken))
     }
 
     @Test
@@ -268,8 +268,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testValidateRefreshTokenRefusesALongLivedToken() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
         Instant issuedAt = Instant.now()
         String refreshToken = Jwts.builder()
                 .subject("agent")
@@ -285,8 +284,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testRedeemRefusesALongLivedRefreshToken() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: {x -> return TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentity: { TokenRequest req -> new User(username: "agent", active: true) }] as TenantUserService
         Instant issuedAt = Instant.now()
         String refreshToken = Jwts.builder()
@@ -306,7 +304,7 @@ class AccessTokenServiceTest {
         String token = accessTokenService.exchangeForAuthServiceToken(caller("authClientId", [type: TokenRequest.APP_TYPE, id: "5734899076038656"]), "tenant-1", "datastore.trevorism.com")
 
         Claims claims = parseClaims(token)
-        assert claims.get("entityType") == AccessTokenService.AUTH_SERVICE_ENTITY_TYPE
+        assert claims.get("entityType") == AccessTokenMinter.AUTH_SERVICE_ENTITY_TYPE
         assert claims.get("role") == Roles.SYSTEM
         assert claims.get("dbId") == "5734899076038656"
         assert claims.get("tenant") == "tenant-1"
@@ -331,7 +329,7 @@ class AccessTokenServiceTest {
         [
                 caller("otherClientId", [type: TokenRequest.APP_TYPE, id: "1"]),
                 caller("authClientId", [type: TokenRequest.USER_TYPE, id: "2"]),
-                caller("authClientId", [type: AccessTokenService.AUTH_SERVICE_ENTITY_TYPE, id: "5734899076038656"]),
+                caller("authClientId", [type: AccessTokenMinter.AUTH_SERVICE_ENTITY_TYPE, id: "5734899076038656"]),
                 caller("authClientId", [type: TokenRequest.APP_TYPE, id: "5734899076038656", tenant: "tenant-1"]),
                 null
         ].each { Authentication refused ->
@@ -342,9 +340,7 @@ class AccessTokenServiceTest {
 
     @Test
     void testExchangeRefusesEveryoneWhenAuthHasNoClientId() {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { String key -> key == "signingKey" ? TEST_SIGNING_KEY : null }] as PropertiesProvider
-
+        AccessTokenService accessTokenService = signingService()
         assert !accessTokenService.isOwnApp(caller(null, [type: TokenRequest.APP_TYPE]))
         assert !accessTokenService.isOwnApp(caller("", [type: TokenRequest.APP_TYPE]))
     }
@@ -446,14 +442,14 @@ class AccessTokenServiceTest {
     }
 
     private static AccessTokenService serviceSigningInUser(User record) {
-        AccessTokenService accessTokenService = new AccessTokenService()
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [validateCredentials: { TokenRequest req -> true },
                                                 getIdentity        : { TokenRequest req -> record }] as TenantUserService
         return accessTokenService
     }
 
     private static AccessTokenService serviceSigningInApp(App record) {
-        AccessTokenService accessTokenService = new AccessTokenService()
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.appRegistrationService = [validateCredentials: { TokenRequest req -> true },
                                                      getIdentity        : { String identifier -> record }] as AppRegistrationService
         return accessTokenService
@@ -464,8 +460,7 @@ class AccessTokenServiceTest {
     }
 
     private static AccessTokenService redeemingServiceFor(User reloaded, Map lookup = [:]) {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentity: { TokenRequest req ->
             lookup.tenantGuid = req.tenantGuid
             reloaded
@@ -474,8 +469,7 @@ class AccessTokenServiceTest {
     }
 
     private static AccessTokenService oauthServiceFor(User account, Map lookup = [:]) {
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.propertiesProvider = [getProperty: { x -> TEST_SIGNING_KEY }] as PropertiesProvider
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentityByEmail: { String tenantGuid, String email ->
             lookup.tenantGuid = tenantGuid
             lookup.email = email
@@ -497,11 +491,9 @@ class AccessTokenServiceTest {
 
     @Test
     void testCanaryTokenIsAShortLivedRs256SystemToken() {
-        LocalTokenSigner signer = new LocalTokenSigner()
-        AccessTokenService accessTokenService = new AccessTokenService()
-        accessTokenService.tokenSigner = signer
+        AccessTokenService accessTokenService = signingService()
 
-        Jws<Claims> jws = Jwts.parser().verifyWith(signer.publishedKeys().first().publicKey).build()
+        Jws<Claims> jws = Jwts.parser().verifyWith(SIGNER.publishedKeys().first().publicKey).build()
                 .parseSignedClaims(accessTokenService.issueCanaryToken("admin"))
 
         assert jws.header.algorithm == "RS256"
@@ -510,7 +502,7 @@ class AccessTokenServiceTest {
         assert jws.payload.audience.contains("trevorism.com")
         assert jws.payload.get("role") == Roles.SYSTEM
         assert jws.payload.id
-        assert jws.payload.expiration.time - jws.payload.issuedAt.time == AccessTokenService.FIFTEEN_MINUTES_IN_SECONDS * 1000L
+        assert jws.payload.expiration.time - jws.payload.issuedAt.time == AccessTokenMinter.ACCESS_TOKEN_LIFETIME.toMillis()
     }
 
     private static Jws<Claims> signInClaims(Map values) {
@@ -519,7 +511,7 @@ class AccessTokenServiceTest {
     }
 
     private static AccessTokenService exchangingService() {
-        AccessTokenService accessTokenService = new AccessTokenService()
+        AccessTokenService accessTokenService = signingService()
         accessTokenService.propertiesProvider = [getProperty: { String key -> [signingKey: TEST_SIGNING_KEY, clientId: "authClientId"][key] }] as PropertiesProvider
         return accessTokenService
     }
@@ -535,27 +527,170 @@ class AccessTokenServiceTest {
                 .build()
     }
 
-    private static Claims parseClaims(String token) {
-        SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY))
+    static Claims parseClaims(String token) {
         return Jwts.parser()
-                .clockSkewSeconds(10)
-                .verifyWith(key)
+                .verifyWith(SIGNER.publishedKeys().first().publicKey)
                 .build()
                 .parseSignedClaims(token)
                 .payload
     }
 
-    private static void assertTokenDecodes(String token) {
-        SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY))
+    private static Claims refreshClaims(String token) {
+        return Jwts.claims().add(RefreshJws.verifiedClaims(token, REFRESH_MAC)).build()
+    }
 
+    private static void assertTokenDecodes(String token) {
         Jws<Claims> decoded = Jwts.parser()
-                .clockSkewSeconds(10)
-                .verifyWith(key)
+                .verifyWith(SIGNER.publishedKeys().first().publicKey)
                 .build()
                 .parseSignedClaims(token)
 
         assert decoded.payload.get("iss") == "https://trevorism.com"
         assert (decoded.payload.get("aud") as HashSet).contains("testAudience")
         assert decoded.payload.get("sub") == "testUsername"
+    }
+
+    @Test
+    void testRefreshTokenIsAnHs256RefreshJwsSignedWithTheActiveKey() {
+        String token = signingService().issueRefreshToken(new User(id: "1", username: "alice", tenantGuid: "t1"), "service.trevorism.com")
+
+        Map header = new Gson().fromJson(new String(Base64.urlDecoder.decode(token.tokenize(".")[0]), StandardCharsets.UTF_8), Map)
+        Claims claims = refreshClaims(token)
+        assert header == [alg: "HS256", typ: "rt+jwt", kid: LocalRefreshTokenMac.LOCAL_KEY_ID]
+        assert claims.subject == "alice"
+        assert claims.issuer == AccessTokenMinter.ISSUER
+        assert claims.id
+        assert claims.get("dbId") == "1"
+        assert claims.get("tenant") == "t1"
+        assert claims.expiration.time - claims.issuedAt.time == AccessTokenService.ONE_DAY_IN_SECONDS * 1000L
+    }
+
+    @Test
+    void testLegacyRefreshTokenStillRedeemsUntilItExpires() {
+        AccessTokenService accessTokenService = redeemingServiceFor(new User(id: "1", username: "alice", active: true))
+
+        Claims claims = parseClaims(accessTokenService.redeemRefreshToken(legacyRefreshToken("alice", "1")))
+
+        assert claims.subject == "alice"
+        assert claims.get("dbId") == "1"
+    }
+
+    @Test
+    void testLegacyRefreshTokenIsRefusedOnceAuthHasNoSigningKey() {
+        AccessTokenService accessTokenService = signingService()
+        accessTokenService.propertiesProvider = [getProperty: { String key -> null }] as PropertiesProvider
+
+        assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(legacyRefreshToken("alice", "1")))
+    }
+
+    @Test
+    void testRefreshTokenWithATamperedPayloadIsRefused() {
+        AccessTokenService accessTokenService = signingService()
+        String[] parts = accessTokenService.issueRefreshToken(new User(id: "1", username: "alice"), null).split("\\.")
+        String payload = new String(Base64.urlDecoder.decode(parts[1]), StandardCharsets.UTF_8).replace('"alice"', '"admin"')
+
+        String forged = "${parts[0]}.${RsaJws.encode(payload.getBytes(StandardCharsets.UTF_8))}.${parts[2]}"
+
+        AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(forged))
+        assert exception.message == "Invalid or expired refresh token"
+    }
+
+    @Test
+    void testRefreshTokenSignedWithAnotherKeyIsRefused() {
+        AccessTokenService issuer = signingService()
+        issuer.refreshTokenMac = new LocalRefreshTokenMac()
+        String refreshToken = issuer.issueRefreshToken(new User(id: "1", username: "alice"), null)
+
+        assertThrows(AuthException, () -> signingService().validateRefreshToken(refreshToken))
+    }
+
+    @Test
+    void testRefreshTokenIsAcceptedUntilItExpires() {
+        AccessTokenService accessTokenService = signingService()
+        String refreshToken = accessTokenService.issueRefreshToken(new User(id: "1", username: "alice"), null)
+
+        accessTokenService.clock = Clock.offset(Clock.systemUTC(), Duration.ofSeconds(AccessTokenService.ONE_DAY_IN_SECONDS - 5))
+        assert accessTokenService.validateRefreshToken(refreshToken).subject == "alice"
+
+        accessTokenService.clock = Clock.offset(Clock.systemUTC(), Duration.ofSeconds(AccessTokenService.ONE_DAY_IN_SECONDS + 1))
+        AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(refreshToken))
+        assert exception.message == "Invalid or expired refresh token"
+    }
+
+    @Test
+    void testRefreshTokenWithoutExpiryIsRefused() {
+        String refreshToken = RefreshJws.compact(refreshTokenClaims([exp: null]), REFRESH_MAC)
+        assertThrows(AuthException, () -> signingService().validateRefreshToken(refreshToken))
+    }
+
+    @Test
+    void testRefreshTokenFromAnotherIssuerOrForAnotherAudienceIsRefused() {
+        [
+                [iss: "https://example.com"],
+                [iss: null],
+                [aud: ["trevorism.com"]],
+                [aud: null]
+        ].each { Map overrides ->
+            String refreshToken = RefreshJws.compact(refreshTokenClaims(overrides), REFRESH_MAC)
+            AuthException exception = assertThrows(AuthException, () -> signingService().validateRefreshToken(refreshToken))
+            assert exception.message == "Invalid or expired refresh token"
+        }
+    }
+
+    @Test
+    void testRefreshTokenThatOutlivesADayIsRefused() {
+        long issuedAt = Instant.now().epochSecond
+        String refreshToken = RefreshJws.compact(refreshTokenClaims([iat: issuedAt, exp: issuedAt + 2 * AccessTokenService.ONE_DAY_IN_SECONDS]), REFRESH_MAC)
+
+        AuthException exception = assertThrows(AuthException, () -> signingService().validateRefreshToken(refreshToken))
+        assert exception.message == "Invalid refresh token"
+    }
+
+    @Test
+    void testRefreshSignedTokenThatIsNotARefreshTokenIsRefused() {
+        String refreshToken = RefreshJws.compact(refreshTokenClaims([entityType: TokenRequest.USER_TYPE]), REFRESH_MAC)
+
+        AuthException exception = assertThrows(AuthException, () -> signingService().validateRefreshToken(refreshToken))
+        assert exception.message == "Invalid refresh token"
+    }
+
+    @Test
+    void testAccessTokenIsNeverAcceptedAsARefreshToken() {
+        AccessTokenService accessTokenService = signingService()
+        String accessToken = accessTokenService.issueToken(new User(id: "1", username: "alice"), AccessTokenService.REFRESH_AUDIENCE)
+
+        AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(accessToken))
+        assert exception.message == "Invalid or expired refresh token"
+    }
+
+    @Test
+    void testKmsFailureWhileVerifyingARefreshTokenIsASigningFailureNotAnInvalidToken() {
+        AccessTokenService accessTokenService = signingService()
+        String refreshToken = accessTokenService.issueRefreshToken(new User(id: "1", username: "alice"), null)
+        accessTokenService.refreshTokenMac = [verifies: { String keyId, byte[] input, byte[] mac -> throw new SigningException("KMS is unavailable") }] as RefreshTokenMac
+
+        assertThrows(SigningException, () -> accessTokenService.validateRefreshToken(refreshToken))
+        assertThrows(SigningException, () -> accessTokenService.redeemRefreshToken(refreshToken))
+    }
+
+    private static Map<String, Object> refreshTokenClaims(Map<String, Object> overrides) {
+        long issuedAt = Instant.now().epochSecond
+        Map<String, Object> claims = [sub: "alice", iss: AccessTokenMinter.ISSUER, aud: [AccessTokenService.REFRESH_AUDIENCE], iat: issuedAt,
+                                      exp: issuedAt + 3600, dbId: "1", entityType: TokenRequest.REFRESH_TYPE]
+        claims.putAll(overrides)
+        return claims.findAll { it.value != null }
+    }
+
+    private static String legacyRefreshToken(String subject, String dbId) {
+        return Jwts.builder()
+                .subject(subject)
+                .issuer(AccessTokenMinter.ISSUER)
+                .issuedAt(new Date())
+                .expiration(Date.from(Instant.now().plusSeconds(AccessTokenService.ONE_DAY_IN_SECONDS)))
+                .audience().add(AccessTokenService.REFRESH_AUDIENCE).and()
+                .claims([dbId: dbId, entityType: TokenRequest.REFRESH_TYPE, targetAudience: "trevorism.com"])
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY)))
+                .compressWith(Jwts.ZIP.GZIP)
+                .compact()
     }
 }

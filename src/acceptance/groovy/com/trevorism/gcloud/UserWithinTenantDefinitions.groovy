@@ -12,6 +12,7 @@ this.metaClass.mixin(io.cucumber.groovy.EN)
 
 User createdUser
 String userToken
+String refreshToken
 String baseUrl = System.getenv("ACCEPTANCE_BASE_URL") ?: "https://auth.trevorism.com"
 
 String anonymousUsername
@@ -120,7 +121,23 @@ Then(/a token is successfully obtained/) {  ->
 
 
 Then(/the token is well formed/) {  ->
-    def entity = TestContext.adminClient.get("https://endpoint-tester.testing.trevorism.com/permission/internal", ["Authorization": "bearer $userToken".toString()])
-    assert entity.value
+    Map header = TestContext.gson.fromJson(new String(Base64.urlDecoder.decode(userToken.tokenize(".")[0]), "UTF-8"), Map)
+    assert header.alg == "RS256"
+    assert header.typ == "at+jwt"
+    assert header.kid
 
+    String json = new JsonHttpClient().get("${baseUrl}/user/me", ["Authorization": "Bearer ${userToken}".toString()]).value
+    User currentUser = TestContext.gson.fromJson(json, User)
+    assert currentUser.username == "zz_testuser"
+    assert currentUser.tenantGuid == TestContext.testTenant.guid
+}
+
+When(/the user requests a refresh token/) {  ->
+    TokenRequest tokenRequest = new TokenRequest(id: "zz_testuser", password: "zz-password-123", tenantGuid: TestContext.testTenant.guid,
+            audience: "testing.trevorism.com", type: TokenRequest.USER_TYPE)
+    refreshToken = new JsonHttpClient().post("${baseUrl}/token/refresh", TestContext.gson.toJson(tokenRequest))
+}
+
+When(/the refresh token is redeemed for a token/) {  ->
+    userToken = new JsonHttpClient().post("${baseUrl}/token/refresh/redeem", TestContext.gson.toJson([refreshToken: refreshToken]))
 }

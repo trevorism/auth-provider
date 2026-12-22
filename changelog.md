@@ -1,3 +1,28 @@
+## 4.0.0
+
+Sign every token with keys auth alone holds (M3). Services verify access tokens against auth's published key set, so
+the shared HS512 key no longer mints anything.
+
+- Access, internal and auth service tokens are RS256 JWTs signed by the Cloud KMS key `access-token`: header
+  `typ: at+jwt` with the key's thumbprint as `kid`, no compression, and a random `jti`. `iat` and `exp` come from one
+  instant, so access tokens live exactly 15 minutes and internal tokens exactly 2 hours.
+- Refresh tokens are HS256 JWTs (`typ: rt+jwt`) whose MAC comes from the Cloud KMS key `refresh-token`. `kid` is only
+  the key version number, and auth refuses any version that isn't enabled, or any MAC that isn't 32 bytes, before
+  asking KMS. A new version signs only after it has been enabled for an hour, so every instance can verify it first.
+  The enabled versions load at startup and in `/_ah/warmup`, refresh in the background every 5 minutes, stay in use
+  for up to an hour while KMS fails, and KMS isn't retried for 30 seconds after a failure.
+- Legacy HS512 refresh tokens are still redeemed while `signingKey` is configured, and each accepted one is logged.
+  auth only ever issued day-long ones, so legitimate use ends a day after this release; M4 removes `signingKey`.
+- auth caches its own outgoing auth service tokens per tenant until a minute before they expire, holding at most 256
+  and dropping expired or soonest-expiring ones first. They carry the default audience: callers' request audiences
+  no longer reach them, so a request can't force a fresh signature by naming a new audience. The released version
+  signs them; PR and local versions exchange auth's app credentials with production auth through
+  `POST /token/auth-service`. Before, every repository built a fresh token strategy that started its own timer thread.
+- PR and local versions sign with an ephemeral key and trust it alongside production's published keys. The released
+  version trusts its own published keys in-process instead of fetching its own key set over the internet.
+- When KMS fails, times out or can't be reached, issuing a token or redeeming a refresh token answers 503. Before,
+  network failures answered 500, and a refresh token KMS couldn't check was refused as invalid, logging the user out.
+
 ## 3.27.0
 
 Prepare auth for RS256 issuance (M3); the tokens auth issues are unchanged.

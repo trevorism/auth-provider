@@ -30,7 +30,7 @@ class DefaultAppRegistrationService implements AppRegistrationService{
 
     DefaultAppRegistrationService(TenantTokenSecureHttpClientProvider generateTokenSecureHttpClientProvider, SecurityService securityService){
         this.generateTokenSecureHttpClientProvider = generateTokenSecureHttpClientProvider
-        this.repository = new FastDatastoreRepository<>(App, generateTokenSecureHttpClientProvider.getSecureHttpClient(CallerTenant.of(securityService), null))
+        this.repository = new FastDatastoreRepository<>(App, generateTokenSecureHttpClientProvider.getSecureHttpClient(CallerTenant.of(securityService)))
     }
 
     @Override
@@ -132,7 +132,7 @@ class DefaultAppRegistrationService implements AppRegistrationService{
     }
 
     private App getAppFromRequest(TokenRequest tokenRequest, String identifier) {
-        this.repository = new FastDatastoreRepository<>(App, generateTokenSecureHttpClientProvider.getSecureHttpClient(tokenRequest.tenantGuid, tokenRequest.audience))
+        this.repository = new FastDatastoreRepository<>(App, generateTokenSecureHttpClientProvider.getSecureHttpClient(tokenRequest.tenantGuid))
         App app = getIdentity(identifier) as App
         return app
     }

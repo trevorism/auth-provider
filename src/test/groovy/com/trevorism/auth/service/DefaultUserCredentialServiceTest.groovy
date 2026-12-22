@@ -136,7 +136,7 @@ class DefaultUserCredentialServiceTest {
     }
 
     private static TenantTokenSecureHttpClientProvider recordingProvider(List<String> tenants = []) {
-        return { String tenantId, String audience ->
+        return { String tenantId ->
             tenants << tenantId
             return {} as SecureHttpClient
         } as TenantTokenSecureHttpClientProvider

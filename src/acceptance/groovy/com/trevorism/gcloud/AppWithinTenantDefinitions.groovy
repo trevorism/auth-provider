@@ -15,7 +15,6 @@ import com.trevorism.util.DecryptionRequest
 import com.trevorism.util.Tenant
 import com.trevorism.util.TestContext
 
-import java.util.zip.GZIPInputStream
 
 this.metaClass.mixin(io.cucumber.groovy.Hooks)
 this.metaClass.mixin(io.cucumber.groovy.EN)
@@ -133,8 +132,7 @@ When(/the registered app requests an internal token without naming a tenant/) { 
 }
 
 Then(/the internal token is for the tenant of the app/) { ->
-    byte[] compressedClaims = Base64.urlDecoder.decode(internalToken.tokenize(".")[1])
-    Map claims = TestContext.gson.fromJson(new GZIPInputStream(new ByteArrayInputStream(compressedClaims)).text, Map)
+    Map claims = TestContext.gson.fromJson(new String(Base64.urlDecoder.decode(internalToken.tokenize(".")[1]), "UTF-8"), Map)
     assert claims.role == "internal"
     assert claims.tenant == TestContext.testTenant.guid
 }

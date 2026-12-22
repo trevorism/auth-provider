@@ -11,6 +11,7 @@ import java.security.interfaces.RSAPublicKey
 import java.security.spec.X509EncodedKeySpec
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.Callable
 import java.util.zip.CRC32C
 
 class RestKmsClient implements KmsClient {
@@ -139,11 +140,17 @@ class RestKmsClient implements KmsClient {
     }
 
     private HttpResponse<String> sendInterruptibly(HttpRequest request) {
+        return calling(request.uri().host) { httpClient.send(request, HttpResponse.BodyHandlers.ofString()) }
+    }
+
+    static <T> T calling(String host, Callable<T> call) {
         try {
-            return httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            return call.call()
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt()
-            throw new SigningException("Interrupted while calling ${request.uri().host}", e)
+            throw new SigningException("Interrupted while calling ${host}", e)
+        } catch (IOException e) {
+            throw new SigningException("Unable to reach ${host}: ${e.message}", e)
         }
     }
 

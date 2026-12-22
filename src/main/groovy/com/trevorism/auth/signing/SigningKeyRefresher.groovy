@@ -9,9 +9,12 @@ class SigningKeyRefresher {
 
     @Inject
     TokenSigner tokenSigner
+    @Inject
+    RefreshTokenMac refreshTokenMac
 
     @Scheduled(fixedDelay = "1m", initialDelay = "0s")
     void refresh() {
         tokenSigner.refresh()
+        refreshTokenMac.refresh()
     }
 }

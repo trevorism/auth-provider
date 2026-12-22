@@ -19,6 +19,16 @@ Feature: Adding a new tenant users
     And the token is well formed
     And the user is cleaned up afterwards
 
+  Scenario: A user's refresh token redeems for a token
+    Given the auth application is alive
+    And the auth test tenant is registered
+    And an auth test tenant admin user is registered
+    And an user is successfully registered and is active
+    When the user requests a refresh token
+    And the refresh token is redeemed for a token
+    Then the token is well formed
+    And the user is cleaned up afterwards
+
   Scenario: Registering without signing in cannot activate a tenant user
     Given the auth application is alive
     And the auth test tenant is registered

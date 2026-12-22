@@ -29,7 +29,7 @@ class TenantUserServiceTest {
     @Test
     void testValidateCredentials() {
         TenantUserService service = new TenantAwareUserService()
-        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x, y -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider
+        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider
         def repository = new DefaultUserCredentialServiceTest.TestUserRepository()
         service.metaClass.getUserByUsername = { repo, x -> repository.list()[0] }
 
@@ -40,7 +40,7 @@ class TenantUserServiceTest {
     @Test
     void testValidateCredentials_InvalidPassword() {
         TenantUserService service = new TenantAwareUserService()
-        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x, y -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider
+        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider
         def repository = new DefaultUserCredentialServiceTest.TestUserRepository()
         service.metaClass.getUserByUsername = { repo, x -> repository.list()[0] }
 

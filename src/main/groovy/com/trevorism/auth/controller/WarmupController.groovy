@@ -1,5 +1,6 @@
 package com.trevorism.auth.controller
 
+import com.trevorism.auth.signing.RefreshTokenMac
 import com.trevorism.auth.signing.TokenSigner
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.annotation.Controller
@@ -14,6 +15,8 @@ class WarmupController {
 
     @Inject
     private TokenSigner tokenSigner
+    @Inject
+    private RefreshTokenMac refreshTokenMac
 
     @Tag(name = "Warmup Operations")
     @Operation(summary = "Warmup")
@@ -21,6 +24,7 @@ class WarmupController {
     @Get(value = "/warmup")
     HttpResponse warmup() {
         tokenSigner.refresh()
+        refreshTokenMac.refresh()
         return HttpResponse.ok()
     }
 }
