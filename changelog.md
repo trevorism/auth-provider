@@ -1,3 +1,14 @@
+## 5.0.0
+
+Retire the shared HS512 key (M4). Auth reads no `signingKey`, and every service it trusts tokens from verifies only against
+published keys.
+
+- Refresh tokens signed with the former shared key are refused like any other invalid refresh token. Auth stopped issuing
+  them when 4.0.0 shipped, so the last one expires 2026-12-23 21:43Z, and no client redeemed one after the MCP moved to Basic
+  credentials on 2026-12-22.
+- Auth's own verifier is created at startup and loads its trusted keys in the background, with micronaut-utility-beans 3.0.0
+  (secure-utils 8.0.0).
+
 ## 4.0.1
 
 Serve the key set while other requests wait on downstream services. Controllers ran on the Netty event loop, so a

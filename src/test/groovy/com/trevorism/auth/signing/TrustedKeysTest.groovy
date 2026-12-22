@@ -3,13 +3,11 @@ package com.trevorism.auth.signing
 import com.google.gson.Gson
 import com.trevorism.HttpJwksSource
 import com.trevorism.JwksSource
-import com.trevorism.PropertiesProvider
+import com.trevorism.TokenRejectedException
 import com.trevorism.TokenVerifier
 import com.trevorism.auth.service.AccessTokenMinter
 import com.trevorism.auth.model.User
 import io.jsonwebtoken.Jwts
-import io.jsonwebtoken.io.Decoders
-import io.jsonwebtoken.security.Keys
 import org.junit.jupiter.api.Test
 
 import java.time.Instant
@@ -18,7 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows
 
 class TrustedKeysTest {
 
-    static final String SIGNING_KEY = "1234567890abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz"
     static final Map<String, String> RELEASED = [GAE_ENV: "standard", GAE_VERSION: "4-0-0"]
     static final Map<String, String> PULL_REQUEST = [GAE_ENV: "standard", GAE_VERSION: "pr-35"]
 
@@ -45,7 +42,7 @@ class TrustedKeysTest {
 
     @Test
     void testReleasedVersionsTrustOnlyTheirPublishedKeys() {
-        TokenVerifier verifier = TrustedKeysFactory.create(RELEASED, ownSigner, properties(null))
+        TokenVerifier verifier = TrustedKeysFactory.create(RELEASED, ownSigner)
 
         assert verifier.verify(tokenFrom(ownSigner)).subject == "alice"
         assert trustedKeysOf(verifier).productionKeys == null
@@ -54,16 +51,23 @@ class TrustedKeysTest {
     @Test
     void testPullRequestAndLocalVersionsAlsoTrustProductionKeys() {
         [PULL_REQUEST, [:]].each { Map<String, String> environment ->
-            assert trustedKeysOf(TrustedKeysFactory.create(environment, ownSigner, properties(null))).productionKeys instanceof HttpJwksSource
+            assert trustedKeysOf(TrustedKeysFactory.create(environment, ownSigner)).productionKeys instanceof HttpJwksSource
         }
     }
 
     @Test
-    void testLegacyTokensAreAcceptedOnlyWhileASigningKeyIsConfigured() {
-        assert TrustedKeysFactory.create(RELEASED, ownSigner, properties(SIGNING_KEY)).acceptsLegacyTokens()
-        assert TrustedKeysFactory.create(RELEASED, ownSigner, properties(SIGNING_KEY)).verify(legacyToken()).subject == "alice"
-        assert !TrustedKeysFactory.create(RELEASED, ownSigner, properties(null)).acceptsLegacyTokens()
-        assert !TrustedKeysFactory.create(RELEASED, ownSigner, { throw new NullPointerException() } as PropertiesProvider).acceptsLegacyTokens()
+    void testRefusesTokensSignedWithTheFormerSharedKey() {
+        assertThrows(TokenRejectedException, () -> TrustedKeysFactory.create(RELEASED, ownSigner).verify(legacyToken()))
+    }
+
+    @Test
+    void testLoadsItsKeysBeforeTheFirstToken() {
+        TokenVerifier verifier = TrustedKeysFactory.create(RELEASED, ownSigner)
+        Instant deadline = Instant.now().plusSeconds(5)
+        while (!verifier.hasUsableKeys() && Instant.now().isBefore(deadline)) {
+            Thread.sleep(10)
+        }
+        assert verifier.hasUsableKeys()
     }
 
     private JwksSource productionKeys() {
@@ -81,12 +85,8 @@ class TrustedKeysTest {
                 .issuer("https://trevorism.com")
                 .expiration(Date.from(Instant.now().plusSeconds(60)))
                 .claims([role: "user"])
-                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(SIGNING_KEY)))
+                .signWith(Jwts.SIG.HS512.key().build())
                 .compact()
-    }
-
-    private static PropertiesProvider properties(String signingKey) {
-        return [getProperty: { String key -> key == "signingKey" ? signingKey : null }] as PropertiesProvider
     }
 
     private static TrustedKeysSource trustedKeysOf(TokenVerifier verifier) {

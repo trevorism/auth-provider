@@ -125,7 +125,7 @@ class OutgoingAuthServiceTokensTest {
 
     private static ClaimProperties verify(String token) {
         Clock clock = Clock.systemUTC()
-        return new TokenVerifier(new JwksKeyCache(new TrustedKeysSource(SIGNER, null), clock), null, clock).verify(token)
+        return new TokenVerifier(new JwksKeyCache(new TrustedKeysSource(SIGNER, null), clock), clock).verify(token)
     }
 
     static class RecordingHttpClient implements HttpClient {

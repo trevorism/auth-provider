@@ -18,8 +18,6 @@ import com.trevorism.secure.Roles
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
-import io.jsonwebtoken.io.Decoders
-import io.jsonwebtoken.security.Keys
 import io.micronaut.security.authentication.Authentication
 import org.junit.jupiter.api.Test
 
@@ -33,7 +31,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows
 
 class AccessTokenServiceTest {
 
-    public static final String TEST_SIGNING_KEY = "1234567890abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz"
     static final LocalTokenSigner SIGNER = new LocalTokenSigner()
     static final LocalRefreshTokenMac REFRESH_MAC = new LocalRefreshTokenMac()
 
@@ -41,7 +38,7 @@ class AccessTokenServiceTest {
         AccessTokenService accessTokenService = new AccessTokenService()
         accessTokenService.accessTokenMinter = new AccessTokenMinter(tokenSigner: SIGNER)
         accessTokenService.refreshTokenMac = REFRESH_MAC
-        accessTokenService.propertiesProvider = [getProperty: { String key -> key == "signingKey" ? TEST_SIGNING_KEY : null }] as PropertiesProvider
+        accessTokenService.propertiesProvider = [getProperty: { String key -> null }] as PropertiesProvider
         return accessTokenService
     }
 
@@ -269,14 +266,8 @@ class AccessTokenServiceTest {
     @Test
     void testValidateRefreshTokenRefusesALongLivedToken() {
         AccessTokenService accessTokenService = signingService()
-        Instant issuedAt = Instant.now()
-        String refreshToken = Jwts.builder()
-                .subject("agent")
-                .issuedAt(Date.from(issuedAt))
-                .expiration(Date.from(issuedAt.plus(365, ChronoUnit.DAYS)))
-                .claims([entityType: TokenRequest.REFRESH_TYPE])
-                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY)))
-                .compact()
+        long issuedAt = Instant.now().epochSecond
+        String refreshToken = RefreshJws.compact(refreshClaims("agent", issuedAt, issuedAt + Duration.ofDays(365).seconds), REFRESH_MAC)
 
         AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(refreshToken))
         assert exception.message == "Invalid refresh token"
@@ -286,13 +277,7 @@ class AccessTokenServiceTest {
     void testRedeemRefusesALongLivedRefreshToken() {
         AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentity: { TokenRequest req -> new User(username: "agent", active: true) }] as TenantUserService
-        Instant issuedAt = Instant.now()
-        String refreshToken = Jwts.builder()
-                .subject("agent")
-                .issuedAt(Date.from(issuedAt))
-                .claims([entityType: TokenRequest.REFRESH_TYPE])
-                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY)))
-                .compact()
+        String refreshToken = RefreshJws.compact(refreshClaims("agent", Instant.now().epochSecond, null), REFRESH_MAC)
 
         assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(refreshToken))
     }
@@ -512,7 +497,7 @@ class AccessTokenServiceTest {
 
     private static AccessTokenService exchangingService() {
         AccessTokenService accessTokenService = signingService()
-        accessTokenService.propertiesProvider = [getProperty: { String key -> [signingKey: TEST_SIGNING_KEY, clientId: "authClientId"][key] }] as PropertiesProvider
+        accessTokenService.propertiesProvider = [getProperty: { String key -> [clientId: "authClientId"][key] }] as PropertiesProvider
         return accessTokenService
     }
 
@@ -566,21 +551,11 @@ class AccessTokenServiceTest {
     }
 
     @Test
-    void testLegacyRefreshTokenStillRedeemsUntilItExpires() {
+    void testRefreshTokenSignedWithTheFormerSharedKeyIsRefused() {
         AccessTokenService accessTokenService = redeemingServiceFor(new User(id: "1", username: "alice", active: true))
 
-        Claims claims = parseClaims(accessTokenService.redeemRefreshToken(legacyRefreshToken("alice", "1")))
-
-        assert claims.subject == "alice"
-        assert claims.get("dbId") == "1"
-    }
-
-    @Test
-    void testLegacyRefreshTokenIsRefusedOnceAuthHasNoSigningKey() {
-        AccessTokenService accessTokenService = signingService()
-        accessTokenService.propertiesProvider = [getProperty: { String key -> null }] as PropertiesProvider
-
-        assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(legacyRefreshToken("alice", "1")))
+        AuthException exception = assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(legacyRefreshToken("alice", "1")))
+        assert exception.message == "Invalid or expired refresh token"
     }
 
     @Test
@@ -689,8 +664,14 @@ class AccessTokenServiceTest {
                 .expiration(Date.from(Instant.now().plusSeconds(AccessTokenService.ONE_DAY_IN_SECONDS)))
                 .audience().add(AccessTokenService.REFRESH_AUDIENCE).and()
                 .claims([dbId: dbId, entityType: TokenRequest.REFRESH_TYPE, targetAudience: "trevorism.com"])
-                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SIGNING_KEY)))
+                .signWith(Jwts.SIG.HS512.key().build())
                 .compressWith(Jwts.ZIP.GZIP)
                 .compact()
+    }
+
+    private static Map<String, Object> refreshClaims(String subject, long issuedAt, Long expiresAt) {
+        Map<String, Object> claims = [sub: subject, iss: AccessTokenMinter.ISSUER, aud: [AccessTokenService.REFRESH_AUDIENCE],
+                                      iat: issuedAt, exp: expiresAt, entityType: TokenRequest.REFRESH_TYPE]
+        return claims.findAll { it.value != null }
     }
 }

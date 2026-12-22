@@ -30,15 +30,6 @@ class RefreshJwsTest {
     }
 
     @Test
-    void testTellsTokensWithAKeyIdApart() {
-        assert RefreshJws.carriesKeyId(RefreshJws.compact([sub: "alice"], REFRESH_MAC))
-        assert !RefreshJws.carriesKeyId(segment([alg: "HS512"]) + ".e30.c2ln")
-        assert !RefreshJws.carriesKeyId("not a token")
-        assert !RefreshJws.carriesKeyId("!!!.e30.c2ln")
-        assert !RefreshJws.carriesKeyId("")
-    }
-
-    @Test
     void testRefusesHeadersThatAreNotRefreshTokens() {
         String[] parts = RefreshJws.compact([sub: "alice"], REFRESH_MAC).split("\\.")
         [
