@@ -5,12 +5,13 @@ import org.junit.jupiter.api.Test
 class SigningKeyRefresherTest {
 
     @Test
-    void testRefreshesTheTokenSigner() {
-        int refreshes = 0
-        SigningKeyRefresher refresher = new SigningKeyRefresher(tokenSigner: [refresh: { refreshes++ }] as TokenSigner)
+    void testRefreshesTheAccessAndRefreshTokenKeys() {
+        List<String> refreshed = []
+        SigningKeyRefresher refresher = new SigningKeyRefresher(tokenSigner: [refresh: { refreshed << "access" }] as TokenSigner,
+                refreshTokenMac: [refresh: { refreshed << "refresh" }] as RefreshTokenMac)
 
         refresher.refresh()
 
-        assert refreshes == 1
+        assert refreshed == ["access", "refresh"]
     }
 }

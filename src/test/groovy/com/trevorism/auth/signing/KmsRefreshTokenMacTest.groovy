@@ -12,6 +12,9 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 import static org.junit.jupiter.api.Assertions.assertThrows
 
@@ -82,19 +85,90 @@ class KmsRefreshTokenMacTest {
     }
 
     @Test
-    void testEnabledVersionsAreCachedForFiveMinutes() {
+    void testBackgroundRefreshReloadsVersionsOlderThanFiveMinutes() {
         FakeMacKms kms = new FakeMacKms([(PREFIX + "1"): NOW.minus(Duration.ofDays(2))])
         MutableClock clock = new MutableClock(NOW)
         KmsRefreshTokenMac refreshTokenMac = new KmsRefreshTokenMac(kms, clock)
 
-        refreshTokenMac.activeKeyId()
-        refreshTokenMac.verifies("1", INPUT, kms.mac(INPUT))
-        clock.now = NOW.plus(KmsRefreshTokenMac.VERSIONS_LIFETIME)
-        refreshTokenMac.activeKeyId()
+        refreshTokenMac.refresh()
+        clock.now = NOW.plus(KmsTokenSigner.REFRESH_INTERVAL)
+        refreshTokenMac.refresh()
         assert kms.listCalls == 1
 
-        clock.now = NOW.plus(KmsRefreshTokenMac.VERSIONS_LIFETIME).plusSeconds(1)
-        refreshTokenMac.activeKeyId()
+        clock.now = NOW.plus(KmsTokenSigner.REFRESH_INTERVAL).plusSeconds(1)
+        refreshTokenMac.refresh()
+        assert kms.listCalls == 2
+    }
+
+    @Test
+    void testRequestsUseVersionsUpToAnHourOldWithoutCallingKms() {
+        FakeMacKms kms = new FakeMacKms([(PREFIX + "1"): NOW.minus(Duration.ofDays(2))])
+        MutableClock clock = new MutableClock(NOW)
+        KmsRefreshTokenMac refreshTokenMac = new KmsRefreshTokenMac(kms, clock)
+        refreshTokenMac.refresh()
+        kms.listingFails = true
+
+        clock.now = NOW.plus(KmsTokenSigner.MAX_STALENESS)
+        assert refreshTokenMac.activeKeyId() == "1"
+        assert refreshTokenMac.verifies("1", INPUT, kms.mac(INPUT))
+        assert kms.listCalls == 1
+
+        clock.now = NOW.plus(KmsTokenSigner.MAX_STALENESS).plusSeconds(1)
+        assertThrows(SigningException, () -> refreshTokenMac.activeKeyId())
+    }
+
+    @Test
+    void testRequestsDoNotWaitForASlowBackgroundRefresh() {
+        FakeMacKms kms = new FakeMacKms([(PREFIX + "1"): NOW.minus(Duration.ofDays(2))])
+        MutableClock clock = new MutableClock(NOW)
+        KmsRefreshTokenMac refreshTokenMac = new KmsRefreshTokenMac(kms, clock)
+        refreshTokenMac.refresh()
+        clock.now = NOW.plus(Duration.ofMinutes(10))
+        kms.listing = new CountDownLatch(1)
+
+        Thread refresher = Thread.start { refreshTokenMac.refresh() }
+        try {
+            while (kms.listCalls < 2) {
+                Thread.sleep(5)
+            }
+            assert CompletableFuture.supplyAsync { refreshTokenMac.activeKeyId() }.get(2, TimeUnit.SECONDS) == "1"
+        } finally {
+            kms.listing.countDown()
+            refresher.join()
+        }
+    }
+
+    @Test
+    void testFailedRefreshIsLoggedAndKeepsTheLastVersions() {
+        FakeMacKms kms = new FakeMacKms([(PREFIX + "1"): NOW.minus(Duration.ofDays(2))])
+        MutableClock clock = new MutableClock(NOW)
+        KmsRefreshTokenMac refreshTokenMac = new KmsRefreshTokenMac(kms, clock)
+        refreshTokenMac.refresh()
+        kms.listingFails = true
+
+        clock.now = NOW.plus(Duration.ofMinutes(10))
+        refreshTokenMac.refresh()
+
+        assert kms.listCalls == 2
+        assert refreshTokenMac.activeKeyId() == "1"
+    }
+
+    @Test
+    void testKmsIsNotRetriedForThirtySecondsAfterAFailure() {
+        FakeMacKms kms = new FakeMacKms([(PREFIX + "1"): NOW.minus(Duration.ofDays(2))])
+        kms.listingFails = true
+        MutableClock clock = new MutableClock(NOW)
+        KmsRefreshTokenMac refreshTokenMac = new KmsRefreshTokenMac(kms, clock)
+
+        assertThrows(SigningException, () -> refreshTokenMac.activeKeyId())
+        kms.listingFails = false
+        clock.now = NOW.plus(KmsTokenSigner.FAILURE_BACKOFF)
+        SigningException backedOff = assertThrows(SigningException, () -> refreshTokenMac.activeKeyId())
+        assert backedOff.message.startsWith("Not retrying KMS")
+        assert kms.listCalls == 1
+
+        clock.now = NOW.plus(KmsTokenSigner.FAILURE_BACKOFF).plusSeconds(1)
+        assert refreshTokenMac.activeKeyId() == "1"
         assert kms.listCalls == 2
     }
 
@@ -131,7 +205,9 @@ class KmsRefreshTokenMacTest {
         final Map<String, Instant> versions
         final List<String> signedWith = []
         final List<String> verifiedWith = []
-        int listCalls = 0
+        volatile int listCalls = 0
+        volatile CountDownLatch listing
+        boolean listingFails = false
         private final SecretKeySpec key = new SecretKeySpec(new byte[32], "HmacSHA256")
 
         FakeMacKms(Map<String, Instant> versions) {
@@ -148,6 +224,10 @@ class KmsRefreshTokenMacTest {
         Map<String, Instant> listEnabledVersions(String cryptoKeyName) {
             assert cryptoKeyName == KmsRefreshTokenMac.REFRESH_TOKEN_KEY
             listCalls++
+            listing?.await()
+            if (listingFails) {
+                throw new IOException("KMS call GET failed with 503")
+            }
             return versions
         }
 

@@ -37,7 +37,7 @@ class DefaultRedirectUriPolicy implements RedirectUriPolicy {
     private Instant nextRefreshAt = Instant.EPOCH
 
     DefaultRedirectUriPolicy(TenantTokenSecureHttpClientProvider tokenSecureHttpClientProvider) {
-        SecureHttpClient secureHttpClient = tokenSecureHttpClientProvider.getSecureHttpClient(null, null)
+        SecureHttpClient secureHttpClient = tokenSecureHttpClientProvider.getSecureHttpClient(null)
         tenantRepository = new FastDatastoreRepository<>(Tenant, secureHttpClient)
         appRepository = new FastDatastoreRepository<>(App, secureHttpClient)
     }

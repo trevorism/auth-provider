@@ -31,7 +31,7 @@ class OutgoingAuthServiceTokensTest {
     void testReleasedVersionsSignTheirOwnAuthServiceTokens() {
         AuthServiceTokenSource source = AuthServiceTokenSourceFactory.create([GAE_ENV: "standard", GAE_VERSION: "4-0-0"], properties(), minter(), new RecordingHttpClient())
 
-        ClaimProperties claims = verify(source.authServiceToken("t1", "datastore.trevorism.com"))
+        ClaimProperties claims = verify(source.authServiceToken("t1"))
 
         assert source instanceof CachedAuthServiceTokens
         assert source.@source instanceof SelfSignedAuthServiceTokens
@@ -40,7 +40,7 @@ class OutgoingAuthServiceTokensTest {
         assert claims.id == SelfSignedAuthServiceTokens.AUTH_APP_ID
         assert claims.subject == "authClientId"
         assert claims.tenant == "t1"
-        assert claims.audience == ["datastore.trevorism.com"] as Set
+        assert claims.audience == [AccessTokenMinter.DEFAULT_AUDIENCE] as Set
     }
 
     @Test
@@ -52,15 +52,18 @@ class OutgoingAuthServiceTokensTest {
     }
 
     @Test
-    void testSelfSignedTokensAreReusedPerTenantAndAudience() {
+    void testSelfSignedTokensAreReusedPerTenant() {
         AuthServiceTokenSource source = new CachedAuthServiceTokens(new SelfSignedAuthServiceTokens(minter(), "authClientId"), Clock.systemUTC())
 
-        String rootToken = source.authServiceToken(null, null)
+        String rootToken = source.authServiceToken(null)
 
-        assert source.authServiceToken(null, null) == rootToken
-        assert source.authServiceToken("t1", null) != rootToken
-        assert source.authServiceToken(null, "memo.trevorism.com") != rootToken
+        assert source.authServiceToken(null) == rootToken
+        assert source.authServiceToken("") == rootToken
+        String tenantToken = source.authServiceToken("t1")
+        assert tenantToken != rootToken
+        assert source.authServiceToken("t1") == tenantToken
         assert verify(rootToken).tenant == null
+        assert verify(tenantToken).tenant == "t1"
     }
 
     @Test
@@ -68,12 +71,12 @@ class OutgoingAuthServiceTokensTest {
         RecordingHttpClient httpClient = new RecordingHttpClient()
         ExchangedAuthServiceTokens source = new ExchangedAuthServiceTokens(httpClient, "authClientId", "authSecret", Clock.systemUTC())
 
-        assert source.authServiceToken("t1", "datastore.trevorism.com") == httpClient.authServiceToken
+        assert source.authServiceToken("t1") == httpClient.authServiceToken
 
         assert httpClient.posts*.url == [ExchangedAuthServiceTokens.TOKEN_URL, ExchangedAuthServiceTokens.EXCHANGE_URL]
         assert gson.fromJson(httpClient.posts[0].body, Map) == [id: "authClientId", password: "authSecret", type: "app"]
         assert httpClient.posts[0].headers == null
-        assert gson.fromJson(httpClient.posts[1].body, Map) == [tenantId: "t1", audience: "datastore.trevorism.com"]
+        assert gson.fromJson(httpClient.posts[1].body, Map) == [tenantId: "t1"]
         assert httpClient.posts[1].headers == [Authorization: "Bearer ${httpClient.appToken}".toString()]
     }
 
@@ -82,8 +85,8 @@ class OutgoingAuthServiceTokensTest {
         RecordingHttpClient httpClient = new RecordingHttpClient()
         ExchangedAuthServiceTokens source = new ExchangedAuthServiceTokens(httpClient, "authClientId", "authSecret", Clock.systemUTC())
 
-        source.authServiceToken(null, null)
-        source.authServiceToken("t1", null)
+        source.authServiceToken(null)
+        source.authServiceToken("t1")
 
         assert httpClient.posts*.url == [ExchangedAuthServiceTokens.TOKEN_URL, ExchangedAuthServiceTokens.EXCHANGE_URL, ExchangedAuthServiceTokens.EXCHANGE_URL]
         assert gson.fromJson(httpClient.posts[1].body, Map) == [:]
@@ -94,22 +97,22 @@ class OutgoingAuthServiceTokensTest {
         RecordingHttpClient httpClient = new RecordingHttpClient(refuseExchange: true)
         AuthServiceTokenSource source = new CachedAuthServiceTokens(new ExchangedAuthServiceTokens(httpClient, "authClientId", "authSecret", Clock.systemUTC()), Clock.systemUTC())
 
-        assertThrows(InvalidRequestException, () -> source.authServiceToken(null, null))
+        assertThrows(InvalidRequestException, () -> source.authServiceToken(null))
         httpClient.refuseExchange = false
 
-        assert source.authServiceToken(null, null) == httpClient.authServiceToken
+        assert source.authServiceToken(null) == httpClient.authServiceToken
     }
 
     @Test
     void testSecureHttpClientsSendTheTenantsAuthServiceToken() {
-        List<List<String>> requested = []
-        AuthServiceTokenSource source = { String tenantId, String audience -> requested << [tenantId, audience]; "token-for-${tenantId}".toString() } as AuthServiceTokenSource
+        List<String> requested = []
+        AuthServiceTokenSource source = { String tenantId -> requested << tenantId; "token-for-${tenantId}".toString() } as AuthServiceTokenSource
         GenerateTokenSecureHttpClientProvider provider = new GenerateTokenSecureHttpClientProvider(authServiceTokenSource: source, singletonClient: new RecordingHttpClient())
 
-        SecureHttpClientBase client = provider.getSecureHttpClient("t1", "datastore.trevorism.com") as SecureHttpClientBase
+        SecureHttpClientBase client = provider.getSecureHttpClient("t1") as SecureHttpClientBase
 
         assert client.obtainTokenStrategy.token == "token-for-t1"
-        assert requested == [["t1", "datastore.trevorism.com"]]
+        assert requested == ["t1"]
     }
 
     private static AccessTokenMinter minter() {

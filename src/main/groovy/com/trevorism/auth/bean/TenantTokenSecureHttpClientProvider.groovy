@@ -4,5 +4,5 @@ import com.trevorism.https.SecureHttpClient
 
 interface TenantTokenSecureHttpClientProvider {
 
-    SecureHttpClient getSecureHttpClient(String tenantId, String audience)
+    SecureHttpClient getSecureHttpClient(String tenantId)
 }

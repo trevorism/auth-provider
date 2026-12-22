@@ -11,6 +11,7 @@ class RefreshJwsTest {
 
     static final LocalRefreshTokenMac REFRESH_MAC = new LocalRefreshTokenMac()
     static final RefreshTokenMac ACCEPTS_EVERY_MAC = [verifies: { String keyId, byte[] input, byte[] mac -> true }] as RefreshTokenMac
+    static final String ANY_MAC = RsaJws.encode(new byte[RefreshJws.MAC_LENGTH])
 
     @Test
     void testRoundTripsClaimsWithWholeNumbers() {
@@ -63,10 +64,22 @@ class RefreshJwsTest {
                 [alg: "HS256", typ: "rt+jwt"],
                 [alg: "HS256", typ: "rt+jwt", kid: 1]
         ].each { Map header ->
-            String token = "${segment(header)}.${segment([sub: "alice"])}.c2ln"
+            String token = "${segment(header)}.${segment([sub: "alice"])}.${ANY_MAC}"
             assertThrows(IllegalArgumentException, () -> RefreshJws.verifiedClaims(token, ACCEPTS_EVERY_MAC))
         }
-        assert RefreshJws.verifiedClaims("${segment([alg: "HS256", typ: "rt+jwt", kid: "1"])}.${segment([sub: "alice"])}.c2ln", ACCEPTS_EVERY_MAC) == [sub: "alice"]
+        assert RefreshJws.verifiedClaims("${segment([alg: "HS256", typ: "rt+jwt", kid: "1"])}.${segment([sub: "alice"])}.${ANY_MAC}", ACCEPTS_EVERY_MAC) == [sub: "alice"]
+    }
+
+    @Test
+    void testRefusesMacsOfTheWrongLengthWithoutAskingTheKey() {
+        int verifications = 0
+        RefreshTokenMac countingMac = [verifies: { String keyId, byte[] input, byte[] mac -> verifications++; true }] as RefreshTokenMac
+        String signingInput = "${segment([alg: "HS256", typ: "rt+jwt", kid: "1"])}.${segment([sub: "alice"])}"
+
+        [31, 33, 0].each { int length ->
+            assertThrows(IllegalArgumentException, () -> RefreshJws.verifiedClaims("${signingInput}.${RsaJws.encode(new byte[length])}", countingMac))
+        }
+        assert verifications == 0
     }
 
     @Test

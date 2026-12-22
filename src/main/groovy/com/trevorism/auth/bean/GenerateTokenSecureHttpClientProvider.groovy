@@ -17,8 +17,8 @@ class GenerateTokenSecureHttpClientProvider implements TenantTokenSecureHttpClie
     private AuthServiceTokenSource authServiceTokenSource
 
     @Override
-    SecureHttpClient getSecureHttpClient(String tenantId, String audience) {
-        return new GenerateTokenSecureHttpClient(singletonClient, new GenerateTokenStrategy(authServiceTokenSource, tenantId, audience))
+    SecureHttpClient getSecureHttpClient(String tenantId) {
+        return new GenerateTokenSecureHttpClient(singletonClient, new GenerateTokenStrategy(authServiceTokenSource, tenantId))
     }
 }
 
@@ -32,17 +32,15 @@ class GenerateTokenStrategy implements ObtainTokenStrategy {
 
     private final AuthServiceTokenSource authServiceTokenSource
     private final String tenantId
-    private final String audience
 
-    GenerateTokenStrategy(AuthServiceTokenSource authServiceTokenSource, String tenantId, String audience) {
+    GenerateTokenStrategy(AuthServiceTokenSource authServiceTokenSource, String tenantId) {
         this.authServiceTokenSource = authServiceTokenSource
         this.tenantId = tenantId
-        this.audience = audience
     }
 
     @Override
     String getToken() {
-        return authServiceTokenSource.authServiceToken(tenantId, audience)
+        return authServiceTokenSource.authServiceToken(tenantId)
     }
 
     @Override

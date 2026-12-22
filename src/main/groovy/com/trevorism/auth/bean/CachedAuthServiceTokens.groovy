@@ -13,7 +13,7 @@ class CachedAuthServiceTokens implements AuthServiceTokenSource {
     }
 
     @Override
-    String authServiceToken(String tenantId, String audience) {
-        return cache.get([tenantId, audience]) { source.authServiceToken(tenantId, audience) }
+    String authServiceToken(String tenantId) {
+        return cache.get(tenantId ?: "") { source.authServiceToken(tenantId) }
     }
 }

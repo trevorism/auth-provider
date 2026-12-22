@@ -2,6 +2,7 @@ package com.trevorism.auth.signing
 
 import org.junit.jupiter.api.Test
 
+import java.net.http.HttpTimeoutException
 import java.nio.charset.StandardCharsets
 import java.util.zip.CRC32C
 
@@ -13,6 +14,27 @@ class RestKmsClientTest {
     static final String VERSION = "${KEY}/cryptoKeyVersions/1"
     static final byte[] DATA = "header.payload".getBytes(StandardCharsets.US_ASCII)
     static final byte[] MAC = (1..32).collect { it as byte } as byte[]
+
+    @Test
+    void testUnreachableKmsIsASigningFailure() {
+        SigningException exception = assertThrows(SigningException, () -> RestKmsClient.calling("cloudkms.googleapis.com") { throw new HttpTimeoutException("request timed out") })
+
+        assert exception.message == "Unable to reach cloudkms.googleapis.com: request timed out"
+        assert exception.cause instanceof HttpTimeoutException
+    }
+
+    @Test
+    void testInterruptedKmsCallIsASigningFailureThatKeepsTheInterrupt() {
+        SigningException exception = assertThrows(SigningException, () -> RestKmsClient.calling("cloudkms.googleapis.com") { throw new InterruptedException() })
+
+        assert exception.message == "Interrupted while calling cloudkms.googleapis.com"
+        assert Thread.interrupted()
+    }
+
+    @Test
+    void testSuccessfulKmsCallReturnsItsAnswer() {
+        assert RestKmsClient.calling("cloudkms.googleapis.com") { "answer" } == "answer"
+    }
 
     @Test
     void testFirstPageRequestsOnlyEnabledVersions() {

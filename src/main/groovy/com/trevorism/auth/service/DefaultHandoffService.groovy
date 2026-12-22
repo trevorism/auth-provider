@@ -40,7 +40,7 @@ class DefaultHandoffService implements HandoffService {
     private Instant nextSweepAt = Instant.EPOCH
 
     DefaultHandoffService(TenantTokenSecureHttpClientProvider tokenSecureHttpClientProvider) {
-        repository = new FastDatastoreRepository<>(HandoffCode, tokenSecureHttpClientProvider.getSecureHttpClient(null, null))
+        repository = new FastDatastoreRepository<>(HandoffCode, tokenSecureHttpClientProvider.getSecureHttpClient(null))
     }
 
     @Override

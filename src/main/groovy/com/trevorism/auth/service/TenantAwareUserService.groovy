@@ -38,7 +38,7 @@ class TenantAwareUserService implements TenantUserService {
             log.warn("Registration named an unknown tenant: ${request.tenantGuid}")
             throw new AuthException("Unable to register user")
         }
-        Repository<User> repository = createUserRepository(request.tenantGuid, request.audience)
+        Repository<User> repository = createUserRepository(request.tenantGuid)
         validateRegistration(repository, request)
 
         User user = createDefaultUserFromRegistrationRequest(request, callerAdministersTenant(authentication, request.tenantGuid))
@@ -52,7 +52,7 @@ class TenantAwareUserService implements TenantUserService {
 
     @Override
     User forgotPassword(ForgotPasswordRequest forgotPasswordRequest) {
-        Repository<User> repository = createUserRepository(forgotPasswordRequest.tenantGuid, forgotPasswordRequest.audience)
+        Repository<User> repository = createUserRepository(forgotPasswordRequest.tenantGuid)
 
         User user = getUserByUsername(repository, forgotPasswordRequest.username)
         if (!user) {
@@ -71,7 +71,7 @@ class TenantAwareUserService implements TenantUserService {
     @Override
     boolean activateUser(ActivationRequest activationRequest, Authentication authentication) {
         validateActivationRequest(authentication, activationRequest)
-        Repository<User> repository = createUserRepository(activationRequest.tenantGuid, null)
+        Repository<User> repository = createUserRepository(activationRequest.tenantGuid)
         User toUpdate = getUserByUsername(repository, activationRequest.getUsername())
 
         toUpdate.active = true
@@ -90,7 +90,7 @@ class TenantAwareUserService implements TenantUserService {
     @Override
     boolean deactivateUser(ActivationRequest activationRequest, Authentication authentication) {
         validateActivationRequest(authentication, activationRequest)
-        Repository<User> repository = createUserRepository(activationRequest.tenantGuid, null)
+        Repository<User> repository = createUserRepository(activationRequest.tenantGuid)
         User toUpdate = getUserByUsername(repository, activationRequest.getUsername())
         toUpdate.active = false
         return repository.update(toUpdate.id, toUpdate)
@@ -105,7 +105,7 @@ class TenantAwareUserService implements TenantUserService {
             return false
         }
 
-        Repository<User> repository = createUserRepository(tokenRequest.tenantGuid, tokenRequest.audience)
+        Repository<User> repository = createUserRepository(tokenRequest.tenantGuid)
         User user = getUserByUsername(repository, username)
 
         if (!user || !user.username || !user.password || !user.salt || !user.active || HashUtils.isExpired(user.dateExpired)) {
@@ -135,13 +135,13 @@ class TenantAwareUserService implements TenantUserService {
     User getCurrentUser(Authentication authentication) {
         String id = authentication.getAttributes().get("id")
         String tenant = authentication.getAttributes().get("tenant")
-        Repository<User> repository = createUserRepository(tenant, null)
+        Repository<User> repository = createUserRepository(tenant)
         return cleanUser(repository.get(id))
     }
 
     @Override
     boolean changePassword(ChangePasswordRequest changePasswordRequest) {
-        Repository<User> repository = createUserRepository(changePasswordRequest.tenantGuid, changePasswordRequest.audience)
+        Repository<User> repository = createUserRepository(changePasswordRequest.tenantGuid)
         User user = getUserByUsername(repository, changePasswordRequest.username)
 
         if (!validatePasswordsMatch(user, changePasswordRequest.currentPassword)) {
@@ -158,7 +158,7 @@ class TenantAwareUserService implements TenantUserService {
     @Override
     User updatePermissions(PermissionsRequest permissionsRequest, Authentication authentication) {
         validatePermissionsRequest(authentication, permissionsRequest)
-        Repository<User> repository = createUserRepository(permissionsRequest.tenantGuid, null)
+        Repository<User> repository = createUserRepository(permissionsRequest.tenantGuid)
         User toUpdate = getUserByUsername(repository, permissionsRequest.username)
         if (!toUpdate) {
             throw new AuthException("Unable to locate user: ${permissionsRequest.username}")
@@ -169,7 +169,7 @@ class TenantAwareUserService implements TenantUserService {
     }
 
     protected Repository<Tenant> createTenantRepository() {
-        return new FastDatastoreRepository<>(Tenant, generateTokenSecureHttpClientProvider.getSecureHttpClient(null, null))
+        return new FastDatastoreRepository<>(Tenant, generateTokenSecureHttpClientProvider.getSecureHttpClient(null))
     }
 
     private boolean tenantExists(String tenantGuid) {
@@ -195,8 +195,8 @@ class TenantAwareUserService implements TenantUserService {
         return role in [Roles.ADMIN, Roles.SYSTEM] && (!callerTenant || callerTenant == tenantGuid)
     }
 
-    protected Repository<User> createUserRepository(String tenantGuid, String audience) {
-        return new FastDatastoreRepository<>(User, generateTokenSecureHttpClientProvider.getSecureHttpClient(tenantGuid, audience))
+    protected Repository<User> createUserRepository(String tenantGuid) {
+        return new FastDatastoreRepository<>(User, generateTokenSecureHttpClientProvider.getSecureHttpClient(tenantGuid))
     }
 
     private static void validatePermissionsRequest(Authentication authentication, PermissionsRequest permissionsRequest) {
@@ -217,14 +217,14 @@ class TenantAwareUserService implements TenantUserService {
 
     @Override
     Identity getIdentity(TokenRequest tokenRequest) {
-        Repository<User> repository = createUserRepository(tokenRequest.tenantGuid, tokenRequest.audience)
+        Repository<User> repository = createUserRepository(tokenRequest.tenantGuid)
         return getUserByUsername(repository, tokenRequest.id)
     }
 
     @Override
     Identity getIdentityByEmail(String tenantGuid, String email) {
         try {
-            List<User> matches = createUserRepository(tenantGuid, null).filter(new SimpleFilter("email", FilterConstants.OPERATOR_EQUAL, email.toLowerCase()))
+            List<User> matches = createUserRepository(tenantGuid).filter(new SimpleFilter("email", FilterConstants.OPERATOR_EQUAL, email.toLowerCase()))
             return matches?.size() == 1 ? matches[0] : null
         } catch (Exception e) {
             log.error("Unable to look up a user by email in tenant ${tenantGuid}: ${e.message}")

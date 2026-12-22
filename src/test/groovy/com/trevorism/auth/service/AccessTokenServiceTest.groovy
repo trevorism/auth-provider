@@ -664,13 +664,13 @@ class AccessTokenServiceTest {
     }
 
     @Test
-    void testKmsFailureWhileVerifyingARefreshTokenRefusesIt() {
+    void testKmsFailureWhileVerifyingARefreshTokenIsASigningFailureNotAnInvalidToken() {
         AccessTokenService accessTokenService = signingService()
         String refreshToken = accessTokenService.issueRefreshToken(new User(id: "1", username: "alice"), null)
         accessTokenService.refreshTokenMac = [verifies: { String keyId, byte[] input, byte[] mac -> throw new SigningException("KMS is unavailable") }] as RefreshTokenMac
 
-        AuthException exception = assertThrows(AuthException, () -> accessTokenService.validateRefreshToken(refreshToken))
-        assert exception.message == "Invalid or expired refresh token"
+        assertThrows(SigningException, () -> accessTokenService.validateRefreshToken(refreshToken))
+        assertThrows(SigningException, () -> accessTokenService.redeemRefreshToken(refreshToken))
     }
 
     private static Map<String, Object> refreshTokenClaims(Map<String, Object> overrides) {

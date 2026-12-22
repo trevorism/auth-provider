@@ -132,7 +132,7 @@ class DefaultAppRegistrationServiceTest {
         service.metaClass.getIdentity = { String identifier ->
             return testRepo.list()[0] as App
         }
-        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x,y -> [post: {}] as SecureHttpClient}] as TenantTokenSecureHttpClientProvider
+        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x -> [post: {}] as SecureHttpClient}] as TenantTokenSecureHttpClientProvider
         String secret = service.generateClientSecret(new App(id: "5721612393381888", clientId: "fc64fb13-216d-4592-8bc9-79f087e14f9a"), [getRoles: { -> [Roles.ADMIN]}, getAttributes: { -> [:]}] as Authentication)
         assert service.validateCredentials(new TokenRequest([id:"fc64fb13-216d-4592-8bc9-79f087e14f9a", password:secret]))
     }
@@ -255,7 +255,7 @@ class DefaultAppRegistrationServiceTest {
     }
 
     private static TenantTokenSecureHttpClientProvider recordingProvider(List<String> tenants = []) {
-        return { String tenantId, String audience ->
+        return { String tenantId ->
             tenants << tenantId
             return {} as SecureHttpClient
         } as TenantTokenSecureHttpClientProvider

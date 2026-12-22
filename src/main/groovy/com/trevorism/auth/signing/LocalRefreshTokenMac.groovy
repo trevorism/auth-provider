@@ -19,6 +19,10 @@ class LocalRefreshTokenMac implements RefreshTokenMac {
     }
 
     @Override
+    void refresh() {
+    }
+
+    @Override
     String activeKeyId() {
         return LOCAL_KEY_ID
     }

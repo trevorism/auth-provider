@@ -48,12 +48,12 @@ class ExpiringTokenCache {
         }
     }
 
-    private void store(Object key, String token, Instant now) {
+    private synchronized void store(Object key, String token, Instant now) {
         if (tokens.size() >= MAX_ENTRIES) {
             tokens.values().removeIf { CachedToken it -> !now.isBefore(it.reuseUntil) }
         }
-        if (tokens.size() >= MAX_ENTRIES) {
-            tokens.clear()
+        while (tokens.size() >= MAX_ENTRIES) {
+            tokens.remove(tokens.min { it.value.reuseUntil }.key)
         }
         tokens.put(key, new CachedToken(token, expiryOf(token) - REUSE_MARGIN))
     }

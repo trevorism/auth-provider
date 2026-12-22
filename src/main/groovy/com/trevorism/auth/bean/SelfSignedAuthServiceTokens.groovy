@@ -16,8 +16,8 @@ class SelfSignedAuthServiceTokens implements AuthServiceTokenSource {
     }
 
     @Override
-    String authServiceToken(String tenantId, String audience) {
+    String authServiceToken(String tenantId) {
         App authService = new App(id: AUTH_APP_ID, clientId: clientId, active: true, tenantGuid: tenantId)
-        return accessTokenMinter.authServiceToken(authService, audience)
+        return accessTokenMinter.authServiceToken(authService, null)
     }
 }

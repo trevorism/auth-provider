@@ -42,7 +42,7 @@ class EmailerTest {
     }
 
     private static Emailer emailerRecordingInto(List<String> posted) {
-        Emailer emailer = new Emailer([getSecureHttpClient: { x,y -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider)
+        Emailer emailer = new Emailer([getSecureHttpClient: { x -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider)
         emailer.emailClient = new EmailClient([post: { x, y ->
             posted << y as String
             return "{}"

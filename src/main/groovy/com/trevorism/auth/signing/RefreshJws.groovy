@@ -10,6 +10,7 @@ class RefreshJws {
 
     static final String ALGORITHM = "HS256"
     static final String REFRESH_TOKEN_TYPE = "rt+jwt"
+    static final int MAC_LENGTH = 32
 
     private static final Gson gson = new GsonBuilder().setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE).create()
 
@@ -38,8 +39,12 @@ class RefreshJws {
         if (header.alg != ALGORITHM || header.typ != REFRESH_TOKEN_TYPE || !(header.kid instanceof String)) {
             throw new IllegalArgumentException("Refresh token header must be ${REFRESH_TOKEN_TYPE} ${ALGORITHM} with a key id")
         }
+        byte[] mac = Base64.urlDecoder.decode(parts[2])
+        if (mac.length != MAC_LENGTH) {
+            throw new IllegalArgumentException("Refresh token MAC must be ${MAC_LENGTH} bytes")
+        }
         byte[] signingInput = "${parts[0]}.${parts[1]}".getBytes(StandardCharsets.US_ASCII)
-        if (!refreshTokenMac.verifies(header.kid as String, signingInput, Base64.urlDecoder.decode(parts[2]))) {
+        if (!refreshTokenMac.verifies(header.kid as String, signingInput, mac)) {
             throw new IllegalArgumentException("Refresh token MAC does not verify")
         }
         return decodeJson(parts[1])

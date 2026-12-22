@@ -17,7 +17,7 @@ class SigningExceptionHandler implements ExceptionHandler<SigningException, Http
 
     @Override
     HttpResponse handle(HttpRequest request, SigningException exception) {
-        log.error("Unable to sign a token: ${exception.message}")
+        log.error("Token signing is unavailable: ${exception.message}")
         return HttpResponse.status(HttpStatus.SERVICE_UNAVAILABLE).body("Token signing is unavailable")
     }
 }

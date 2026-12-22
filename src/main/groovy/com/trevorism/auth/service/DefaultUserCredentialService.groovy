@@ -18,7 +18,7 @@ class DefaultUserCredentialService implements UserService {
     private Repository<User> repository
 
     DefaultUserCredentialService(TenantTokenSecureHttpClientProvider tokenSecureHttpClientProvider, SecurityService securityService) {
-        repository = new FastDatastoreRepository<>(User, tokenSecureHttpClientProvider.getSecureHttpClient(CallerTenant.of(securityService), null))
+        repository = new FastDatastoreRepository<>(User, tokenSecureHttpClientProvider.getSecureHttpClient(CallerTenant.of(securityService)))
     }
 
     @Override

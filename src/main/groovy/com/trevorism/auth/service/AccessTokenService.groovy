@@ -126,8 +126,7 @@ class AccessTokenService implements TokenService {
         try {
             claims = legacy ? verifiedLegacyRefreshClaims(refreshToken) : verifiedRefreshClaims(refreshToken)
         } catch (SigningException e) {
-            log.warn("Unable to verify a refresh token: ${e.message}")
-            throw new AuthException("Invalid or expired refresh token")
+            throw e
         } catch (Exception e) {
             log.debug("Refresh token rejected: ${e.message}")
             throw new AuthException("Invalid or expired refresh token")

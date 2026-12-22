@@ -508,7 +508,7 @@ class TenantAwareUserServiceTest {
     @Test
     void testForgotPasswordLinksToTrevorismWhateverAudienceTheCallerSends() {
         List<String> posted = []
-        Emailer emailer = new Emailer({ String tenantId, String audience -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider)
+        Emailer emailer = new Emailer({ String tenantId -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider)
         emailer.emailClient = new EmailClient([post: { url, body -> posted << (body as String); "{}" }] as SecureHttpClient)
         emailer.tenantRepository = [filter: { f -> [new Tenant(guid: "t1", domain: "acme.com")] }] as Repository
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]), emailer)
@@ -696,18 +696,17 @@ class TenantAwareUserServiceTest {
     }
 
     @Test
-    void testRepositoryIsScopedToTheRequestedTenantAndAudience() {
+    void testRepositoryIsScopedToTheRequestedTenant() {
         Map factoryArgs = [:]
         def service = buildServiceWith(repositoryOf([]), new RecordingEmailer(), factoryArgs)
 
         service.getIdentity(new TokenRequest(id: "alice", tenantGuid: "t9", audience: "example.com"))
 
         assert factoryArgs.tenantGuid == "t9"
-        assert factoryArgs.audience == "example.com"
     }
 
     @Test
-    void testActivationRepositoryIsScopedToTheTenantWithoutAnAudience() {
+    void testActivationRepositoryIsScopedToTheTenant() {
         Map factoryArgs = [:]
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]),
                 new RecordingEmailer(), factoryArgs)
@@ -715,13 +714,12 @@ class TenantAwareUserServiceTest {
         service.activateUser(new ActivationRequest(username: "alice", tenantGuid: "t9"), auth([Roles.ADMIN], [:]))
 
         assert factoryArgs.tenantGuid == "t9"
-        assert !factoryArgs.audience
     }
 
     private static TenantAwareUserService buildService() {
         TenantAwareUserService service = new TenantAwareUserService()
         service.generateTokenSecureHttpClientProvider =
-                { String tenantId, String audience -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider
+                { String tenantId -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider
         return service
     }
 
@@ -736,12 +734,12 @@ class TenantAwareUserServiceTest {
 
         TenantAwareUserService service = new TenantAwareUserService() {
             @Override
-            protected Repository<User> createUserRepository(String tenantGuid, String audience) {
+            protected Repository<User> createUserRepository(String tenantGuid) {
                 return repository
             }
         }
         service.generateTokenSecureHttpClientProvider =
-                { String tenantId, String audience -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider
+                { String tenantId -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider
         return service
     }
 
@@ -751,9 +749,8 @@ class TenantAwareUserServiceTest {
                                                            Repository<Tenant> tenants = tenantsOf(["t1"])) {
         TenantAwareUserService service = new TenantAwareUserService() {
             @Override
-            protected Repository<User> createUserRepository(String tenantGuid, String audience) {
+            protected Repository<User> createUserRepository(String tenantGuid) {
                 factoryArgs.tenantGuid = tenantGuid
-                factoryArgs.audience = audience
                 return repository
             }
 
@@ -763,7 +760,7 @@ class TenantAwareUserServiceTest {
             }
         }
         service.generateTokenSecureHttpClientProvider =
-                { String tenantId, String audience -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider
+                { String tenantId -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider
         Field field = TenantAwareUserService.getDeclaredField("emailer")
         field.setAccessible(true)
         field.set(service, emailer)
@@ -817,7 +814,7 @@ class TenantAwareUserServiceTest {
         List<Map> sent = []
 
         RecordingEmailer() {
-            super({ String tenantId, String audience -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider)
+            super({ String tenantId -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider)
         }
 
         @Override

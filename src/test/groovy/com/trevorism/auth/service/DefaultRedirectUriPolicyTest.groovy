@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test
 class DefaultRedirectUriPolicyTest {
 
     private static DefaultRedirectUriPolicy createPolicy(List<Tenant> tenants = [], List<App> apps = [], List<String> tenantDomains = ["memowand.com"]) {
-        DefaultRedirectUriPolicy policy = new DefaultRedirectUriPolicy([getSecureHttpClient: { t, a -> null }] as TenantTokenSecureHttpClientProvider)
+        DefaultRedirectUriPolicy policy = new DefaultRedirectUriPolicy([getSecureHttpClient: { t -> null }] as TenantTokenSecureHttpClientProvider)
         policy.configuration = new HandoffConfiguration(gcpProjects: ["trevorism-project", "trevorism-auth"], tenantDomains: tenantDomains)
         policy.@tenantRepository = [list: { -> tenants }] as Repository<Tenant>
         policy.@appRepository = [list: { -> apps }] as Repository<App>

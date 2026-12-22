@@ -72,9 +72,18 @@ class ExpiringTokenCacheTest {
     }
 
     @Test
-    void testStaysBoundedWhenEveryTokenIsStillUsable() {
-        (0..ExpiringTokenCache.MAX_ENTRIES).each { int i -> cache.get(i) { tokenExpiringAt(NOW.plus(Duration.ofHours(1))) } }
-        assert cache.size() <= ExpiringTokenCache.MAX_ENTRIES
+    void testWhenFullOfUsableTokensDropsOnlyTheOneExpiringSoonest() {
+        cache.get("soonest") { tokenExpiringAt(NOW.plus(Duration.ofMinutes(10))) }
+        (1..<ExpiringTokenCache.MAX_ENTRIES).each { int i -> cache.get(i) { tokenExpiringAt(NOW.plus(Duration.ofHours(1))) } }
+
+        cache.get("one more") { tokenExpiringAt(NOW.plus(Duration.ofHours(1))) }
+
+        assert cache.size() == ExpiringTokenCache.MAX_ENTRIES
+        int before = issued
+        (1..<ExpiringTokenCache.MAX_ENTRIES).each { int i -> cache.get(i) { tokenExpiringAt(NOW.plus(Duration.ofHours(1))) } }
+        assert issued == before
+        cache.get("soonest") { tokenExpiringAt(NOW.plus(Duration.ofHours(1))) }
+        assert issued == before + 1
     }
 
     private String tokenExpiringAt(Instant expiry) {

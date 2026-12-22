@@ -1,6 +1,8 @@
 package com.trevorism.auth.signing
 
 import groovy.transform.Immutable
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
 import java.time.Clock
 import java.time.Duration
@@ -8,18 +10,30 @@ import java.time.Instant
 
 class KmsRefreshTokenMac implements RefreshTokenMac {
 
+    private static final Logger log = LoggerFactory.getLogger(KmsRefreshTokenMac)
+
     static final String REFRESH_TOKEN_KEY = "projects/trevorism-keys/locations/us-east4/keyRings/token-signing/cryptoKeys/refresh-token"
-    static final Duration VERSIONS_LIFETIME = Duration.ofMinutes(5)
 
     private static final String VERSION_PREFIX = "${REFRESH_TOKEN_KEY}/cryptoKeyVersions/"
 
     private final KmsClient kmsClient
     private final Clock clock
     private volatile LoadedVersions loaded = LoadedVersions.NEVER
+    private volatile String lastFailure
+    private volatile Instant lastFailureAt = Instant.EPOCH
 
     KmsRefreshTokenMac(KmsClient kmsClient, Clock clock) {
         this.kmsClient = kmsClient
         this.clock = clock
+    }
+
+    @Override
+    void refresh() {
+        try {
+            versionsLoadedWithin(KmsTokenSigner.REFRESH_INTERVAL)
+        } catch (SigningException e) {
+            log.warn("Refresh token key refresh failed: ${e.message}")
+        }
     }
 
     @Override
@@ -59,22 +73,32 @@ class KmsRefreshTokenMac implements RefreshTokenMac {
 
     private LoadedVersions currentVersions() {
         LoadedVersions current = loaded
-        if (current.loadedWithin(VERSIONS_LIFETIME, clock.instant())) {
+        if (current.loadedWithin(KmsTokenSigner.MAX_STALENESS, clock.instant())) {
             return current
         }
-        return reload()
+        return versionsLoadedWithin(KmsTokenSigner.MAX_STALENESS)
     }
 
-    private synchronized LoadedVersions reload() {
+    private synchronized LoadedVersions versionsLoadedWithin(Duration maximumAge) {
         Instant now = clock.instant()
-        if (loaded.loadedWithin(VERSIONS_LIFETIME, now)) {
+        if (loaded.loadedWithin(maximumAge, now)) {
             return loaded
         }
-        Map<String, Instant> enabledVersions = kmsClient.listEnabledVersions(REFRESH_TOKEN_KEY).collectEntries { String name, Instant createTime ->
-            [(keyIdOf(name)): createTime]
+        if (lastFailure && !now.isAfter(lastFailureAt + KmsTokenSigner.FAILURE_BACKOFF)) {
+            throw new SigningException("Not retrying KMS until ${lastFailureAt + KmsTokenSigner.FAILURE_BACKOFF}; last failure: ${lastFailure}")
         }
-        loaded = new LoadedVersions(enabledVersions.keySet() as List<String>, activeKeyId(enabledVersions, now), now)
-        return loaded
+        try {
+            Map<String, Instant> enabledVersions = kmsClient.listEnabledVersions(REFRESH_TOKEN_KEY).collectEntries { String name, Instant createTime ->
+                [(keyIdOf(name)): createTime]
+            }
+            loaded = new LoadedVersions(enabledVersions.keySet() as List<String>, activeKeyId(enabledVersions, now), now)
+            lastFailure = null
+            return loaded
+        } catch (Exception e) {
+            lastFailure = e.message
+            lastFailureAt = now
+            throw e instanceof SigningException ? e : new SigningException("Unable to load refresh token key versions from KMS", e)
+        }
     }
 
     private static String keyIdOf(String versionName) {

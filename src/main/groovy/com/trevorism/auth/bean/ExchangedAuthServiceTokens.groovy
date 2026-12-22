@@ -25,9 +25,9 @@ class ExchangedAuthServiceTokens implements AuthServiceTokenSource {
     }
 
     @Override
-    String authServiceToken(String tenantId, String audience) {
+    String authServiceToken(String tenantId) {
         Map<String, String> headers = [Authorization: "Bearer ${appToken()}".toString()]
-        return httpClient.post(EXCHANGE_URL, gson.toJson([tenantId: tenantId, audience: audience]), headers).value
+        return httpClient.post(EXCHANGE_URL, gson.toJson([tenantId: tenantId]), headers).value
     }
 
     private String appToken() {

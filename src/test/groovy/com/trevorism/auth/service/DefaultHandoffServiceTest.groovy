@@ -21,7 +21,7 @@ class DefaultHandoffServiceTest {
     private long nextId = 1000
 
     private DefaultHandoffService createService(boolean allowed = true) {
-        DefaultHandoffService service = new DefaultHandoffService([getSecureHttpClient: { t, a -> null }] as TenantTokenSecureHttpClientProvider)
+        DefaultHandoffService service = new DefaultHandoffService([getSecureHttpClient: { t -> null }] as TenantTokenSecureHttpClientProvider)
         service.configuration = new HandoffConfiguration(codeLifetimeSeconds: 60)
         service.redirectUriPolicy = [isAllowed: { String uri -> allowed }] as RedirectUriPolicy
         service.tokenService = [validateRefreshToken: { String token -> claimsFor(token) }] as TokenService
