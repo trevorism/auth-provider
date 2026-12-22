@@ -2,6 +2,7 @@ micronaut:
   application:
     name: auth-provider
   server:
+    thread-selection: AUTO
     http-to-https-redirect: true
     cors:
       enabled: true
