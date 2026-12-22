@@ -13,6 +13,7 @@ Gson gson = new GsonBuilder().registerTypeAdapter(Date.class,
         new JsonDateDeserializer()).setDateFormat("yyyy-MM-dd'T'HH:mm:ssZ").create()
 SecureHttpClient secureHttpClient = new AppClientSecureHttpClient()
 String listOfAllApps = ""
+String authServiceToken = ""
 String baseUrl = System.getenv("ACCEPTANCE_BASE_URL") ?: "https://auth.trevorism.com"
 
 
@@ -31,4 +32,12 @@ Then(/the app list is successfully returned/) {  ->
 
     List list = gson.fromJson(listOfAllApps, List.class)
     assert list.size() >= 1
+}
+
+When(/auth's own app exchanges its token for an auth service token/) { ->
+    authServiceToken = secureHttpClient.post("${baseUrl}/token/auth-service", "{}")
+}
+
+Then(/an auth service token is returned/) { ->
+    assert authServiceToken.split("\\.").length == 3
 }

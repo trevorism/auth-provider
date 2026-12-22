@@ -1,3 +1,14 @@
+## 3.27.0
+
+Prepare auth for RS256 issuance (M3); the tokens auth issues are unchanged.
+
+- `POST /token/auth-service` exchanges auth's own app token for an auth service token in the requested tenant. It
+  refuses every caller except the root-tenant app whose `clientId` auth itself is configured with. From M3, PR and
+  local versions of auth can no longer sign tokens production trusts, so they use this route to reach datastore.
+- Refresh tokens that outlive a day, or lack an issue or expiry time, are refused instead of logged. auth only ever
+  issued day-long refresh tokens, so after M3 every legacy refresh token expires within a day.
+- The KMS client can compute and verify MACs, with CRC32C integrity checks, for M3's KMS-signed refresh tokens.
+
 ## 3.26.2
 
 Warn when a refresh token that outlives a day, or lacks an issue or expiry time, is redeemed or handed off. The

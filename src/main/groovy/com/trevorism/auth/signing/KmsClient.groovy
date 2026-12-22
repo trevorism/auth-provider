@@ -10,4 +10,8 @@ interface KmsClient {
     RSAPublicKey getPublicKey(String versionName)
 
     byte[] asymmetricSign(String versionName, byte[] sha256Digest)
+
+    byte[] macSign(String versionName, byte[] data)
+
+    boolean macVerify(String versionName, byte[] data, byte[] mac)
 }

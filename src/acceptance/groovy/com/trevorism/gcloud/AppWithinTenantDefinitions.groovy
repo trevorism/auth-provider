@@ -28,6 +28,7 @@ String clientSecret2
 String tenantAppToken
 String internalToken
 int internalTokenRefusalStatus
+int authServiceTokenStatus
 boolean resetAccepted
 int resetRefusalStatus
 String baseUrl = System.getenv("ACCEPTANCE_BASE_URL") ?: "https://auth.trevorism.com"
@@ -111,6 +112,19 @@ When(/the registered app requests an internal token for another tenant/) { ->
 
 Then(/the internal token is refused/) { ->
     assert internalTokenRefusalStatus == 400
+}
+
+When(/the registered app requests an auth service token/) { ->
+    try {
+        httpClient.post("${baseUrl}/token/auth-service", "{}", ["Authorization": "Bearer ${tenantAppToken}".toString()])
+        authServiceTokenStatus = 200
+    } catch (InvalidRequestException e) {
+        authServiceTokenStatus = e.statusCode
+    }
+}
+
+Then(/the auth service token is refused/) { ->
+    assert authServiceTokenStatus in [400, 403]
 }
 
 When(/the registered app requests an internal token without naming a tenant/) { ->

@@ -60,6 +60,46 @@ class RestKmsClient implements KmsClient {
         return Base64.decoder.decode(response.signature as String)
     }
 
+    @Override
+    byte[] macSign(String versionName, byte[] data) {
+        return macFrom(post("${versionName}:macSign", macSignRequest(data)), versionName)
+    }
+
+    @Override
+    boolean macVerify(String versionName, byte[] data, byte[] mac) {
+        return macVerified(post("${versionName}:macVerify", macVerifyRequest(data, mac)), versionName)
+    }
+
+    static Map macSignRequest(byte[] data) {
+        return [data: Base64.encoder.encodeToString(data), dataCrc32c: String.valueOf(crc32c(data))]
+    }
+
+    static byte[] macFrom(Map response, String versionName) {
+        if (response.verifiedDataCrc32c != true) {
+            throw new SigningException("KMS did not verify the data checksum for ${versionName}")
+        }
+        byte[] mac = Base64.decoder.decode(response.mac as String)
+        if (response.macCrc32c as String != String.valueOf(crc32c(mac))) {
+            throw new SigningException("MAC from ${versionName} does not match its checksum")
+        }
+        return mac
+    }
+
+    static Map macVerifyRequest(byte[] data, byte[] mac) {
+        return macSignRequest(data) + [mac: Base64.encoder.encodeToString(mac), macCrc32c: String.valueOf(crc32c(mac))]
+    }
+
+    static boolean macVerified(Map response, String versionName) {
+        if (response.verifiedDataCrc32c != true || response.verifiedMacCrc32c != true) {
+            throw new SigningException("KMS did not verify the data and MAC checksums for ${versionName}")
+        }
+        boolean success = response.success == true
+        if (success != (response.verifiedSuccessIntegrity == true)) {
+            throw new SigningException("KMS MAC verification result for ${versionName} failed its integrity check")
+        }
+        return success
+    }
+
     private Map get(String path) {
         return send(authorized(HttpRequest.newBuilder(URI.create(KMS_API + path))).GET().build())
     }

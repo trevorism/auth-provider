@@ -7,6 +7,7 @@ import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
+import io.micronaut.security.authentication.Authentication
 
 interface TokenService {
 
@@ -18,4 +19,5 @@ interface TokenService {
     String issueInternalToken(Identity identity, String audience, String tenantId)
     String issueTokenFromOauthProvider(SupportedOauth2Provider provider, Jws<Claims> claims, String tenantId)
     String issueCanaryToken(String subject)
+    String exchangeForAuthServiceToken(Authentication caller, String tenantId, String audience)
 }

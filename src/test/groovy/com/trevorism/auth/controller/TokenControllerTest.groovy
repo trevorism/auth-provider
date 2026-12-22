@@ -1,6 +1,7 @@
 package com.trevorism.auth.controller
 
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.model.AuthServiceTokenRequest
 import com.trevorism.auth.model.HandoffRedeemRequest
 import com.trevorism.auth.model.HandoffRequest
 import com.trevorism.auth.model.HandoffResponse
@@ -65,6 +66,27 @@ class TokenControllerTest {
         TokenController tokenController = new TokenController()
         tokenController.tokenService = [redeemRefreshToken: {t -> FAKE_TOKEN}] as TokenService
         assert FAKE_TOKEN == tokenController.redeemRefreshToken(new RedeemRequest(refreshToken: "some.refresh.token"))
+    }
+
+    @Test
+    void testCreateAuthServiceTokenPassesTheCallerTenantAndAudienceToTheExchange() {
+        TokenController tokenController = new TokenController()
+        List exchanged = []
+        tokenController.tokenService = [exchangeForAuthServiceToken: { caller, tenantId, audience -> exchanged.addAll([caller, tenantId, audience]); FAKE_TOKEN }] as TokenService
+        Authentication caller = [getName: { -> "authClientId" }, getAttributes: { -> [:] }] as Authentication
+
+        assert FAKE_TOKEN == tokenController.createAuthServiceToken(new AuthServiceTokenRequest(tenantId: "tenant-1", audience: "aud"), caller)
+        assert exchanged == [caller, "tenant-1", "aud"]
+    }
+
+    @Test
+    void testCreateAuthServiceTokenWithoutABodyExchangesOutsideTenants() {
+        TokenController tokenController = new TokenController()
+        List exchanged = []
+        tokenController.tokenService = [exchangeForAuthServiceToken: { caller, tenantId, audience -> exchanged.addAll([tenantId, audience]); FAKE_TOKEN }] as TokenService
+
+        tokenController.createAuthServiceToken(null, [getName: { -> "authClientId" }, getAttributes: { -> [:] }] as Authentication)
+        assert exchanged == [null, null]
     }
 
     @Test
