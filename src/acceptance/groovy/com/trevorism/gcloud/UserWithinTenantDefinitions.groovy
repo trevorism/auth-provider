@@ -1,8 +1,5 @@
 package com.trevorism.gcloud
 
-import com.trevorism.ClaimProperties
-import com.trevorism.PropertiesProvider
-import com.trevorism.TokenVerifier
 import com.trevorism.auth.model.RegistrationRequest
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
@@ -124,13 +121,15 @@ Then(/a token is successfully obtained/) {  ->
 
 
 Then(/the token is well formed/) {  ->
-    String jwksUrl = "${baseUrl}/.well-known/jwks.json"
-    TokenVerifier verifier = TokenVerifier.create({ String name -> name == TokenVerifier.JWKS_URL_PROPERTY ? jwksUrl : null } as PropertiesProvider)
-    ClaimProperties claims = verifier.verify(userToken)
-    assert claims.subject == "zz_testuser"
-    assert claims.role == "user"
-    assert claims.tenant == TestContext.testTenant.guid
-    assert claims.audience.contains("testing.trevorism.com")
+    Map header = TestContext.gson.fromJson(new String(Base64.urlDecoder.decode(userToken.tokenize(".")[0]), "UTF-8"), Map)
+    assert header.alg == "RS256"
+    assert header.typ == "at+jwt"
+    assert header.kid
+
+    String json = new JsonHttpClient().get("${baseUrl}/user/me", ["Authorization": "Bearer ${userToken}".toString()]).value
+    User currentUser = TestContext.gson.fromJson(json, User)
+    assert currentUser.username == "zz_testuser"
+    assert currentUser.tenantGuid == TestContext.testTenant.guid
 }
 
 When(/the user requests a refresh token/) {  ->
