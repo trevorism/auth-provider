@@ -1,3 +1,10 @@
+## 4.0.1
+
+Serve the key set while other requests wait on downstream services. Controllers ran on the Netty event loop, so a
+token request blocked the only loop thread App Engine gives auth while datastore fetched auth's key set to verify
+that request. The fetch timed out after 5 seconds, datastore refused the token, and sign-in failed. Controllers now
+run on the blocking executor (`thread-selection: AUTO`).
+
 ## 4.0.0
 
 Sign every token with keys auth alone holds (M3). Services verify access tokens against auth's published key set, so
