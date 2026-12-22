@@ -25,4 +25,14 @@ class LocalTokenSignerTest {
     void testEachLocalSignerHasItsOwnKey() {
         assert new LocalTokenSigner().publishedKeys().first().kid != new LocalTokenSigner().publishedKeys().first().kid
     }
+
+    @Test
+    void testRefreshKeepsTheSameKey() {
+        LocalTokenSigner signer = new LocalTokenSigner()
+        String kid = signer.publishedKeys().first().kid
+
+        signer.refresh()
+
+        assert signer.publishedKeys().first().kid == kid
+    }
 }

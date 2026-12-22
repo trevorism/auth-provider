@@ -26,6 +26,10 @@ class LocalTokenSigner implements TokenSigner {
     }
 
     @Override
+    void refresh() {
+    }
+
+    @Override
     String sign(Map<String, Object> claims) {
         return RsaJws.compact(claims, signingKey) { byte[] signingInput ->
             Signature signer = Signature.getInstance(RsaJws.JAVA_ALGORITHM)

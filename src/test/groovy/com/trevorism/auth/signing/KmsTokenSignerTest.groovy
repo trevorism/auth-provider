@@ -12,6 +12,12 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicInteger
 
 import static org.junit.jupiter.api.Assertions.assertThrows
 
@@ -62,19 +68,107 @@ class KmsTokenSignerTest {
     }
 
     @Test
-    void testPublishedKeysAreCachedUntilTheCacheLifetimeElapses() {
+    void testRequestsServeLoadedKeysWithoutCallingKmsUntilTheyExceedTheMaximumStaleness() {
         FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
         MutableClock clock = new MutableClock(NOW)
         KmsTokenSigner signer = new KmsTokenSigner(kms, clock)
 
         signer.publishedKeys()
-        clock.now = NOW + KmsTokenSigner.CACHE_LIFETIME
+        clock.now = NOW + KmsTokenSigner.MAX_STALENESS
         signer.publishedKeys()
         assert kms.listCalls == 1
 
-        clock.now = NOW + KmsTokenSigner.CACHE_LIFETIME + Duration.ofSeconds(1)
+        clock.now = NOW + KmsTokenSigner.MAX_STALENESS + Duration.ofSeconds(1)
         signer.publishedKeys()
         assert kms.listCalls == 2
+    }
+
+    @Test
+    void testConcurrentRequestsOnAColdInstanceShareOneKmsLoad() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        kms.listingDelay = Duration.ofMillis(200)
+        KmsTokenSigner signer = new KmsTokenSigner(kms, fixedClock(NOW))
+        ExecutorService executor = Executors.newFixedThreadPool(8)
+        CountDownLatch start = new CountDownLatch(1)
+
+        List<Future<List<SigningKey>>> results = (1..8).collect {
+            executor.submit({ start.await(); signer.publishedKeys() } as Callable<List<SigningKey>>)
+        }
+        start.countDown()
+
+        assert results.every { it.get()*.version == [VERSION_1] }
+        assert kms.listCalls == 1
+        executor.shutdown()
+    }
+
+    @Test
+    void testRefreshReloadsOnlyOnceTheRefreshIntervalElapses() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        MutableClock clock = new MutableClock(NOW)
+        KmsTokenSigner signer = new KmsTokenSigner(kms, clock)
+
+        signer.refresh()
+        clock.now = NOW + KmsTokenSigner.REFRESH_INTERVAL
+        signer.refresh()
+        assert kms.listCalls == 1
+
+        clock.now = NOW + KmsTokenSigner.REFRESH_INTERVAL + Duration.ofSeconds(1)
+        signer.refresh()
+        assert kms.listCalls == 2
+    }
+
+    @Test
+    void testRefreshPublishesANewlyEnabledVersionWithoutWaitingForTheMaximumStaleness() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(90), (VERSION_2): NOW])
+        kms.versions.remove(VERSION_2)
+        MutableClock clock = new MutableClock(NOW)
+        KmsTokenSigner signer = new KmsTokenSigner(kms, clock)
+        signer.refresh()
+
+        kms.versions[VERSION_2] = NOW
+        clock.now = NOW + KmsTokenSigner.REFRESH_INTERVAL + Duration.ofSeconds(1)
+        signer.refresh()
+
+        assert signer.publishedKeys()*.version.toSet() == [VERSION_1, VERSION_2].toSet()
+    }
+
+    @Test
+    void testAFailedRefreshKeepsServingTheLoadedKeys() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        MutableClock clock = new MutableClock(NOW)
+        KmsTokenSigner signer = new KmsTokenSigner(kms, clock)
+        signer.refresh()
+
+        kms.listingFails = true
+        clock.now = NOW + KmsTokenSigner.REFRESH_INTERVAL + Duration.ofSeconds(1)
+        signer.refresh()
+
+        assert kms.listCalls == 2
+        assert signer.publishedKeys()*.version == [VERSION_1]
+        assert verifiesWith(signer.sign([sub: "alice"]), kms.publicKeys[VERSION_1])
+        assert kms.listCalls == 2
+    }
+
+    @Test
+    void testRefreshOnAColdInstanceSwallowsAKmsFailureAndStartsTheBackoff() {
+        FakeKms kms = new FakeKms([(VERSION_1): NOW - Duration.ofDays(1)])
+        kms.listingFails = true
+        KmsTokenSigner signer = new KmsTokenSigner(kms, fixedClock(NOW))
+
+        signer.refresh()
+
+        assertThrows(SigningException) { signer.publishedKeys() }
+        assert kms.listCalls == 1
+    }
+
+    @Test
+    void testAnAnswerWithNoEnabledVersionIsCachedLikeAnyOther() {
+        FakeKms kms = new FakeKms([:])
+        KmsTokenSigner signer = new KmsTokenSigner(kms, fixedClock(NOW))
+
+        assert signer.publishedKeys().isEmpty()
+        assert signer.publishedKeys().isEmpty()
+        assert kms.listCalls == 1
     }
 
     @Test
@@ -168,7 +262,8 @@ class KmsTokenSignerTest {
         final Map<String, KeyPair> keyPairs = [:]
         final Map<String, RSAPublicKey> publicKeys = [:]
         final List<String> signedWith = []
-        int listCalls = 0
+        final AtomicInteger listCallCount = new AtomicInteger()
+        Duration listingDelay = Duration.ZERO
         boolean signWithWrongKey = false
         boolean listingFails = false
 
@@ -181,10 +276,15 @@ class KmsTokenSignerTest {
             }
         }
 
+        int getListCalls() {
+            return listCallCount.get()
+        }
+
         @Override
         Map<String, Instant> listEnabledVersions(String cryptoKeyName) {
             assert cryptoKeyName == KmsTokenSigner.ACCESS_TOKEN_KEY
-            listCalls++
+            listCallCount.incrementAndGet()
+            Thread.sleep(listingDelay.toMillis())
             if (listingFails) {
                 throw new IOException("KMS call GET failed with 403: SERVICE_DISABLED")
             }
