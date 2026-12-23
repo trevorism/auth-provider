@@ -1,3 +1,11 @@
+## 5.1.0
+
+Upgrade to Micronaut platform 5.2.11 with micronaut-utility-beans 3.0.1, whose security libraries now use the platform's
+versions, so the compile and runtime classpaths match.
+Each instance accepts up to 50 concurrent requests, up from App Engine's default of 10, so a burst of key-set fetches,
+internal tokens, and lookups stays on the running instance instead of starting new ones; password checks still scale
+out on CPU.
+
 ## 5.0.0
 
 Retire the shared HS512 key (M4). Auth reads no `signingKey`, and every service it trusts tokens from verifies only against
