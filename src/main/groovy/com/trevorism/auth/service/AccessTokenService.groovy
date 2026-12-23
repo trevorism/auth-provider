@@ -13,14 +13,11 @@ import com.trevorism.auth.signing.SigningException
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
-import io.jsonwebtoken.io.Decoders
-import io.jsonwebtoken.security.Keys
 import io.micronaut.security.authentication.Authentication
 import jakarta.inject.Inject
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
-import java.security.Key
 import java.time.Clock
 import java.time.Duration
 
@@ -121,10 +118,9 @@ class AccessTokenService implements TokenService {
         if (!refreshToken) {
             throw new AuthException("Missing refresh token")
         }
-        boolean legacy = !RefreshJws.carriesKeyId(refreshToken)
         Claims claims
         try {
-            claims = legacy ? verifiedLegacyRefreshClaims(refreshToken) : verifiedRefreshClaims(refreshToken)
+            claims = verifiedRefreshClaims(refreshToken)
         } catch (SigningException e) {
             throw e
         } catch (Exception e) {
@@ -139,9 +135,6 @@ class AccessTokenService implements TokenService {
             log.warn("Refused a refresh token for ${claims.subject} that outlives a day: issued ${claims.issuedAt?.toInstant()}, expires ${claims.expiration?.toInstant()}")
             throw new AuthException("Invalid refresh token")
         }
-        if (legacy) {
-            log.info("Accepted a legacy refresh token for ${claims.subject}, expiring ${claims.expiration.toInstant()}")
-        }
         return claims
     }
 
@@ -154,11 +147,6 @@ class AccessTokenService implements TokenService {
             throw new IllegalArgumentException("Refresh token was not issued by auth for refresh")
         }
         return claims
-    }
-
-    private Claims verifiedLegacyRefreshClaims(String refreshToken) {
-        Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(propertiesProvider.getProperty("signingKey")))
-        return Jwts.parser().verifyWith(key).build().parseSignedClaims(refreshToken).payload
     }
 
     static boolean outlivesRefreshLifetime(Claims claims) {

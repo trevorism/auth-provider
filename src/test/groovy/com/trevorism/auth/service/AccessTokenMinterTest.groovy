@@ -25,7 +25,7 @@ class AccessTokenMinterTest {
     private final Instant now = Instant.ofEpochSecond(Instant.now().epochSecond)
     private final Clock clock = Clock.fixed(now, ZoneOffset.UTC)
     private final AccessTokenMinter minter = new AccessTokenMinter(tokenSigner: SIGNER, clock: clock)
-    private final TokenVerifier verifier = new TokenVerifier(new JwksKeyCache(new TrustedKeysSource(SIGNER, null), clock), null, clock)
+    private final TokenVerifier verifier = new TokenVerifier(new JwksKeyCache(new TrustedKeysSource(SIGNER, null), clock), clock)
 
     @Test
     void testAccessTokenIsAnUncompressedRs256AccessTokenNamingItsKey() {

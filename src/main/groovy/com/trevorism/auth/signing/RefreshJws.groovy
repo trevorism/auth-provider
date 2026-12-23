@@ -22,14 +22,6 @@ class RefreshJws {
         return signingInput + "." + RsaJws.encode(mac)
     }
 
-    static boolean carriesKeyId(String token) {
-        try {
-            return decodeJson(token.substring(0, token.indexOf('.'))).containsKey("kid")
-        } catch (Exception ignored) {
-            return false
-        }
-    }
-
     static Map<String, Object> verifiedClaims(String token, RefreshTokenMac refreshTokenMac) {
         String[] parts = token.split("\\.", -1)
         if (parts.length != 3) {
