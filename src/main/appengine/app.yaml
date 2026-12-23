@@ -4,6 +4,7 @@ service_account: token-signer@trevorism-auth.iam.gserviceaccount.com
 
 automatic_scaling:
   min_instances: 1
+  max_concurrent_requests: 50
 
 inbound_services:
   - warmup
