@@ -1,5 +1,6 @@
 package com.trevorism.auth.controller
 
+import com.trevorism.auth.service.HashUtils
 import com.trevorism.auth.signing.RefreshTokenMac
 import com.trevorism.auth.signing.TokenSigner
 import io.micronaut.http.HttpResponse
@@ -25,6 +26,11 @@ class WarmupController {
     HttpResponse warmup() {
         tokenSigner.refresh()
         refreshTokenMac.refresh()
+        compilePasswordHashing()
         return HttpResponse.ok()
+    }
+
+    private static void compilePasswordHashing() {
+        2.times { HashUtils.createPasswordAndSalt("warmup") }
     }
 }
