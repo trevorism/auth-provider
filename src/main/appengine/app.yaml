@@ -1,5 +1,6 @@
 runtime: java25
 entrypoint: java -jar auth-provider-all.jar
+instance_class: F2
 service_account: token-signer@trevorism-auth.iam.gserviceaccount.com
 
 automatic_scaling:
