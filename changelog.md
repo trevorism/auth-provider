@@ -1,3 +1,10 @@
+## 5.2.0
+
+App tokens are issued in a fraction of the time. A generated app secret carries 192 random bits, so it is stored as a
+salted SHA-512 digest, the format auth already reads, instead of a PBKDF2 hash that costs about a second of CPU per
+token and queues concurrent token requests behind each other. Existing generated secrets switch on their next successful
+token request. Shorter secrets issued before 3.15.0 and every user password keep PBKDF2.
+
 ## 5.1.0
 
 Upgrade to Micronaut platform 5.2.11 with micronaut-utility-beans 3.0.1, whose security libraries now use the platform's

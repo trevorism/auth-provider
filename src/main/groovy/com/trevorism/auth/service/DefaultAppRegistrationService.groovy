@@ -92,7 +92,7 @@ class DefaultAppRegistrationService implements AppRegistrationService{
     }
 
     private static App setPasswordAndSalt(App app, String rawSecret) {
-        SaltedPassword sp = HashUtils.createPasswordAndSalt(rawSecret)
+        SaltedPassword sp = HashUtils.hashAppSecret(rawSecret)
         app.salt = sp.salt
         app.clientSecret = sp.password
         return app
@@ -116,12 +116,12 @@ class DefaultAppRegistrationService implements AppRegistrationService{
         if (!validatePasswordsMatch(app, password)) {
             return false
         }
-        upgradeLegacyHash(app, password)
+        rehashSecretIfNeeded(app, password)
         return true
     }
 
-    private void upgradeLegacyHash(App app, String secret) {
-        if (!HashUtils.needsRehash(new SaltedPassword(app.salt, app.clientSecret))) {
+    private void rehashSecretIfNeeded(App app, String secret) {
+        if (!HashUtils.appSecretNeedsRehash(new SaltedPassword(app.salt, app.clientSecret), secret)) {
             return
         }
         try {

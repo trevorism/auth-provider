@@ -50,6 +50,42 @@ class HashUtilsTest {
     }
 
     @Test
+    void testGeneratedAppSecretsAreStoredAsASaltedDigest() {
+        String secret = HashUtils.generateRawSecret()
+        SaltedPassword digest = HashUtils.hashAppSecret(secret)
+
+        assert !digest.password.startsWith("pbkdf2_sha512")
+        assert HashUtils.validatePasswordsMatch(digest, secret)
+        assert !HashUtils.validatePasswordsMatch(digest, HashUtils.generateRawSecret())
+        assert !HashUtils.appSecretNeedsRehash(digest, secret)
+    }
+
+    @Test
+    void testGeneratedAppSecretsStoredWithPbkdf2AreRehashed() {
+        String secret = HashUtils.generateRawSecret()
+
+        assert HashUtils.appSecretNeedsRehash(HashUtils.createPasswordAndSalt(secret), secret)
+    }
+
+    @Test
+    void testShortAppSecretsKeepPbkdf2() {
+        String shortSecret = "3f2a9c1b7e4d5a6b9c0d"
+        SaltedPassword hashed = HashUtils.hashAppSecret(shortSecret)
+
+        assert hashed.password.startsWith("pbkdf2_sha512\$210000\$")
+        assert HashUtils.validatePasswordsMatch(hashed, shortSecret)
+        assert !HashUtils.appSecretNeedsRehash(hashed, shortSecret)
+    }
+
+    @Test
+    void testShortAppSecretsStoredAsALegacyDigestAreRehashed() {
+        SaltedPassword legacy = new SaltedPassword("AAECAwQFBgcICQoLDA0ODw==",
+                "ggepGvaG0ugxaw2Am2rfVOoOWZECiLafUOQ9+9OZNDRiktz5EtHvoBrZaH43CaHrqsuJ5a2X5NMLWIl8uFJRdw==")
+
+        assert HashUtils.appSecretNeedsRehash(legacy, "correct horse")
+    }
+
+    @Test
     void testIsExpired() {
         Date after = Date.from(Instant.now().plusSeconds(10))
         Date before = Date.from(Instant.now().plusSeconds(-10))

@@ -135,6 +135,7 @@ class DefaultAppRegistrationServiceTest {
         service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x -> [post: {}] as SecureHttpClient}] as TenantTokenSecureHttpClientProvider
         String secret = service.generateClientSecret(new App(id: "5721612393381888", clientId: "fc64fb13-216d-4592-8bc9-79f087e14f9a"), [getRoles: { -> [Roles.ADMIN]}, getAttributes: { -> [:]}] as Authentication)
         assert service.validateCredentials(new TokenRequest([id:"fc64fb13-216d-4592-8bc9-79f087e14f9a", password:secret]))
+        assert !testRepo.sp.password.startsWith("pbkdf2_sha512")
     }
 
     @Test
