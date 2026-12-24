@@ -1,5 +1,5 @@
 runtime: java25
-entrypoint: java -jar auth-provider-all.jar
+entrypoint: java -XX:AOTCache=app.aot -jar auth-provider-all.jar
 service_account: token-signer@trevorism-auth.iam.gserviceaccount.com
 
 automatic_scaling:

@@ -1,3 +1,8 @@
+## 5.3.0
+
+Start from a JDK AOT cache trained at deploy time, so a cold instance loads and links its classes from the cache instead
+of the jar. C2 stays on because password hashing needs it.
+
 ## 5.2.2
 
 `GET /user/me` answers 404 when the caller's identity has no user account (an app token passed through by another
