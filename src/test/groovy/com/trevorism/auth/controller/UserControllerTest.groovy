@@ -147,6 +147,21 @@ class UserControllerTest {
     }
 
     @Test
+    void testCurrentUserWithoutAnAccountIsNotFound() {
+        UserController controller = new UserController()
+        controller.tenantAwareUserService = new TenantAwareUserService() {
+            @Override
+            User getCurrentUser(Authentication authentication) {
+                return null
+            }
+        }
+
+        HttpStatusException notFound = assertThrows(HttpStatusException, () -> controller.getCurrentUser(callerWithId(Roles.USER, "42")))
+
+        assert notFound.status == HttpStatus.NOT_FOUND
+    }
+
+    @Test
     void testAUserReadsTheirOwnAccount() {
         List<String> reads = []
 

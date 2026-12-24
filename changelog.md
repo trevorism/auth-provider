@@ -1,3 +1,8 @@
+## 5.2.2
+
+`GET /user/me` answers 404 when the caller's identity has no user account (an app token passed through by another
+service) instead of 500.
+
 ## 5.2.1
 
 A token request reads the app or user record once instead of twice: the record whose credentials were just verified is
