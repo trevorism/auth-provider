@@ -8,6 +8,8 @@ import com.trevorism.auth.model.User
 import com.trevorism.auth.service.TenantAwareUserService
 import com.trevorism.auth.service.UserService
 import com.trevorism.secure.Roles
+import io.micronaut.http.HttpStatus
+import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import org.junit.jupiter.api.Test
 
@@ -132,6 +134,16 @@ class UserControllerTest {
         controllerThatDeletes(deleted).removeUser("alice", caller(Roles.TENANT_ADMIN, "t1"))
 
         assert deleted == ["id-alice"]
+    }
+
+    @Test
+    void testRemovingAMissingUserIsNotFound() {
+        UserController controller = new UserController()
+        controller.passThruUserService = [getIdentity: { String username -> null }] as UserService
+
+        HttpStatusException notFound = assertThrows(HttpStatusException, () -> controller.removeUser("ghost", caller(Roles.ADMIN, null)))
+
+        assert notFound.status == HttpStatus.NOT_FOUND
     }
 
     @Test

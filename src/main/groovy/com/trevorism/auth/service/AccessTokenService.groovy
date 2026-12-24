@@ -49,17 +49,9 @@ class AccessTokenService implements TokenService {
 
     @Override
     Identity getValidatedIdentity(TokenRequest tokenRequest) {
-        Identity identity = null
-        if (tokenRequest.type == TokenRequest.USER_TYPE) {
-            if(tenantUserService.validateCredentials(tokenRequest)) {
-                identity = tenantUserService.getIdentity(tokenRequest)
-            }
-        }
-        else{
-            if(appRegistrationService.validateCredentials(tokenRequest)) {
-                identity = appRegistrationService.getIdentity(tokenRequest.getId())
-            }
-        }
+        Identity identity = tokenRequest.type == TokenRequest.USER_TYPE ?
+                tenantUserService.authenticate(tokenRequest) :
+                appRegistrationService.authenticate(tokenRequest)
         if (identity && !belongsToTenant(identity, tokenRequest.tenantGuid)) {
             log.warn("Refused a token for ${identity.id}: its record claims a tenant other than the one it was read from")
             return null

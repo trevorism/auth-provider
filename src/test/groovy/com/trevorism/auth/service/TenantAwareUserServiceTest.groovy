@@ -53,17 +53,17 @@ class TenantAwareUserServiceTest {
 
     @Test
     void testValidateCredentialsNullRequest() {
-        assert !buildService().validateCredentials(null)
+        assert !buildService().authenticate(null)
     }
 
     @Test
     void testValidateCredentialsMissingUsername() {
-        assert !buildService().validateCredentials(new TokenRequest(id: null, password: "secret"))
+        assert !buildService().authenticate(new TokenRequest(id: null, password: "secret"))
     }
 
     @Test
     void testValidateCredentialsMissingPassword() {
-        assert !buildService().validateCredentials(new TokenRequest(id: "user", password: ""))
+        assert !buildService().authenticate(new TokenRequest(id: "user", password: ""))
     }
 
     @Test
@@ -581,7 +581,8 @@ class TenantAwareUserServiceTest {
     void testValidateCredentialsAcceptsTheMatchingPassword() {
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]))
 
-        assert service.validateCredentials(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
+        User authenticated = service.authenticate(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1")) as User
+        assert authenticated.username == "alice"
     }
 
     @Test
@@ -591,7 +592,7 @@ class TenantAwareUserServiceTest {
                                                                password: "ggepGvaG0ugxaw2Am2rfVOoOWZECiLafUOQ9+9OZNDRiktz5EtHvoBrZaH43CaHrqsuJ5a2X5NMLWIl8uFJRdw=="])
         def service = buildServiceWith(repositoryOf([legacyUser], persisted))
 
-        assert service.validateCredentials(new TokenRequest(id: "alice", password: "correct horse", tenantGuid: "t1"))
+        assert service.authenticate(new TokenRequest(id: "alice", password: "correct horse", tenantGuid: "t1"))
         SaltedPassword upgraded = new SaltedPassword(persisted.updated.salt, persisted.updated.password)
         assert !HashUtils.needsRehash(upgraded)
         assert HashUtils.validatePasswordsMatch(upgraded, "correct horse")
@@ -602,7 +603,7 @@ class TenantAwareUserServiceTest {
         Map persisted = [:]
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted))
 
-        assert service.validateCredentials(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
+        assert service.authenticate(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
         assert !persisted.updated
     }
 
@@ -613,7 +614,7 @@ class TenantAwareUserServiceTest {
                                                                password: "ggepGvaG0ugxaw2Am2rfVOoOWZECiLafUOQ9+9OZNDRiktz5EtHvoBrZaH43CaHrqsuJ5a2X5NMLWIl8uFJRdw=="])
         def service = buildServiceWith(repositoryOf([legacyUser], persisted))
 
-        assert !service.validateCredentials(new TokenRequest(id: "alice", password: "wrong", tenantGuid: "t1"))
+        assert !service.authenticate(new TokenRequest(id: "alice", password: "wrong", tenantGuid: "t1"))
         assert !persisted.updated
     }
 
@@ -621,14 +622,14 @@ class TenantAwareUserServiceTest {
     void testValidateCredentialsRejectsTheWrongPassword() {
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]))
 
-        assert !service.validateCredentials(new TokenRequest(id: "alice", password: "secret2", tenantGuid: "t1"))
+        assert !service.authenticate(new TokenRequest(id: "alice", password: "secret2", tenantGuid: "t1"))
     }
 
     @Test
     void testValidateCredentialsRejectsAnInactiveUser() {
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1", [active: false])]))
 
-        assert !service.validateCredentials(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
+        assert !service.authenticate(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
     }
 
     @Test
@@ -637,14 +638,14 @@ class TenantAwareUserServiceTest {
                 [dateExpired: Date.from(Instant.now().minus(1, ChronoUnit.DAYS))])
         def service = buildServiceWith(repositoryOf([expired]))
 
-        assert !service.validateCredentials(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
+        assert !service.authenticate(new TokenRequest(id: "alice", password: "secret1", tenantGuid: "t1"))
     }
 
     @Test
     void testValidateCredentialsRejectsAnUnknownUser() {
         def service = buildServiceWith(repositoryOf([]))
 
-        assert !service.validateCredentials(new TokenRequest(id: "ghost", password: "secret1", tenantGuid: "t1"))
+        assert !service.authenticate(new TokenRequest(id: "ghost", password: "secret1", tenantGuid: "t1"))
     }
 
     @Test

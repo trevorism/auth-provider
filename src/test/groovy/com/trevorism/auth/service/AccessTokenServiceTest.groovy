@@ -428,15 +428,13 @@ class AccessTokenServiceTest {
 
     private static AccessTokenService serviceSigningInUser(User record) {
         AccessTokenService accessTokenService = signingService()
-        accessTokenService.tenantUserService = [validateCredentials: { TokenRequest req -> true },
-                                                getIdentity        : { TokenRequest req -> record }] as TenantUserService
+        accessTokenService.tenantUserService = [authenticate: { TokenRequest req -> record }] as TenantUserService
         return accessTokenService
     }
 
     private static AccessTokenService serviceSigningInApp(App record) {
         AccessTokenService accessTokenService = signingService()
-        accessTokenService.appRegistrationService = [validateCredentials: { TokenRequest req -> true },
-                                                     getIdentity        : { String identifier -> record }] as AppRegistrationService
+        accessTokenService.appRegistrationService = [authenticate: { TokenRequest req -> record }] as AppRegistrationService
         return accessTokenService
     }
 

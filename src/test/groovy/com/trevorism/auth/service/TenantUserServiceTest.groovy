@@ -33,7 +33,7 @@ class TenantUserServiceTest {
         def repository = new DefaultUserCredentialServiceTest.TestUserRepository()
         service.metaClass.getUserByUsername = { repo, x -> repository.list()[0] }
 
-        assert !service.validateCredentials(new TokenRequest(id: "test", password: "123"))
+        assert !service.authenticate(new TokenRequest(id: "test", password: "123"))
     }
 
 
@@ -44,13 +44,13 @@ class TenantUserServiceTest {
         def repository = new DefaultUserCredentialServiceTest.TestUserRepository()
         service.metaClass.getUserByUsername = { repo, x -> repository.list()[0] }
 
-        assert !service.validateCredentials(new TokenRequest(id: "test", password: "failPass"))
+        assert !service.authenticate(new TokenRequest(id: "test", password: "failPass"))
     }
 
     @Test
     void testValidateCredentials_MissingValues() {
         TenantUserService service = new TenantAwareUserService()
-        assert !service.validateCredentials(new TokenRequest())
+        assert !service.authenticate(new TokenRequest())
     }
 
 }
