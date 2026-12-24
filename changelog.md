@@ -1,3 +1,9 @@
+## 5.2.1
+
+A token request reads the app or user record once instead of twice: the record whose credentials were just verified is
+the one the token is minted from, which saves a datastore round trip per token. Deleting a user that does not exist
+returns 404 instead of 500.
+
 ## 5.2.0
 
 App tokens are issued in a fraction of the time. A generated app secret carries 192 random bits, so it is stored as a

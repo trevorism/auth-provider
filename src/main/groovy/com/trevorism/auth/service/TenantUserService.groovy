@@ -16,7 +16,7 @@ interface TenantUserService {
     User forgotPassword(ForgotPasswordRequest forgotPasswordRequest)
     boolean activateUser(ActivationRequest activationRequest, Authentication authentication)
     boolean deactivateUser(ActivationRequest activationRequest, Authentication authentication)
-    boolean validateCredentials(TokenRequest tokenRequest)
+    Identity authenticate(TokenRequest tokenRequest)
     User getCurrentUser(Authentication authentication)
     boolean changePassword(ChangePasswordRequest changePasswordRequest)
     User updatePermissions(PermissionsRequest permissionsRequest, Authentication authentication)

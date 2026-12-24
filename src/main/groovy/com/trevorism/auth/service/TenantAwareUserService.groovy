@@ -97,26 +97,26 @@ class TenantAwareUserService implements TenantUserService {
     }
 
     @Override
-    boolean validateCredentials(TokenRequest tokenRequest) {
+    Identity authenticate(TokenRequest tokenRequest) {
         String username = tokenRequest?.id
         String password = tokenRequest?.password
 
         if (!username || !password) {
-            return false
+            return null
         }
 
         Repository<User> repository = createUserRepository(tokenRequest.tenantGuid)
         User user = getUserByUsername(repository, username)
 
         if (!user || !user.username || !user.password || !user.salt || !user.active || HashUtils.isExpired(user.dateExpired)) {
-            return false
+            return null
         }
 
         if (!validatePasswordsMatch(user, password)) {
-            return false
+            return null
         }
         upgradeLegacyHash(repository, user, password)
-        return true
+        return user
     }
 
     private static void upgradeLegacyHash(Repository<User> repository, User user, String password) {

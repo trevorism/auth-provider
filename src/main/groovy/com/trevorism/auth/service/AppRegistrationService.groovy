@@ -12,7 +12,7 @@ interface AppRegistrationService {
     App getRegisteredApp(String id)
     App removeRegisteredApp(String id, Authentication authentication)
     String generateClientSecret(App app, Authentication authentication)
-    boolean validateCredentials(TokenRequest tokenRequest)
+    Identity authenticate(TokenRequest tokenRequest)
     Identity getIdentity(String identifier)
 
 }

@@ -9,8 +9,10 @@ import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
 import io.micronaut.core.annotation.Nullable
+import io.micronaut.http.HttpStatus
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.*
+import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -52,6 +54,9 @@ class UserController {
     User removeUser(String username, Authentication authentication) {
         PlatformAccounts.requireAdministrator(authentication, authentication.attributes.get("tenant") as String)
         User user = passThruUserService.getIdentity(username) as User
+        if (!user) {
+            throw new HttpStatusException(HttpStatus.NOT_FOUND, "No user named ${username}")
+        }
         passThruUserService.deleteUser(user.id)
     }
 

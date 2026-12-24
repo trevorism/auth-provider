@@ -99,25 +99,25 @@ class DefaultAppRegistrationService implements AppRegistrationService{
     }
 
     @Override
-    boolean validateCredentials(TokenRequest tokenRequest) {
+    Identity authenticate(TokenRequest tokenRequest) {
         String identifier = tokenRequest.id
         String password = tokenRequest.password
 
         if(!identifier || !password){
-            return false
+            return null
         }
 
         App app = getAppFromRequest(tokenRequest, identifier)
 
         if(!app || !app.clientId || !app.clientSecret || !app.salt || !app.active || HashUtils.isExpired(app.dateExpired)){
-            return false
+            return null
         }
 
         if (!validatePasswordsMatch(app, password)) {
-            return false
+            return null
         }
         rehashSecretIfNeeded(app, password)
-        return true
+        return app
     }
 
     private void rehashSecretIfNeeded(App app, String secret) {
