@@ -9,6 +9,7 @@ import javax.crypto.spec.PBEKeySpec
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.regex.Pattern
 
 class HashUtils {
 
@@ -20,6 +21,7 @@ class HashUtils {
     private static final String PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA512"
     private static final int PBKDF2_KEY_BITS = 256
     private static final int RAW_SECRET_BYTES = 24
+    private static final Pattern GENERATED_SECRET = ~/[A-Za-z0-9_-]{32,}/
     private static final SecureRandom secureRandom = new SecureRandom()
 
     private static byte [] createSalt() {
@@ -39,6 +41,18 @@ class HashUtils {
         return !saltedPassword.password.startsWith(CURRENT_HASH_PREFIX)
     }
 
+    static SaltedPassword hashAppSecret(String rawSecret) {
+        if (!isGeneratedSecret(rawSecret)) {
+            return createPasswordAndSalt(rawSecret)
+        }
+        byte[] saltBytes = createSalt()
+        return new SaltedPassword(Encoders.BASE64.encode(saltBytes), Encoders.BASE64.encode(sha512(saltBytes, rawSecret)))
+    }
+
+    static boolean appSecretNeedsRehash(SaltedPassword saltedPassword, String rawSecret) {
+        return isGeneratedSecret(rawSecret) ? isPbkdf2(saltedPassword) : needsRehash(saltedPassword)
+    }
+
     static String generateRawSecret() {
         byte[] secret = new byte[RAW_SECRET_BYTES]
         secureRandom.nextBytes(secret)
@@ -47,7 +61,7 @@ class HashUtils {
 
     static boolean validatePasswordsMatch(SaltedPassword saltedPassword, String rawPassword) {
         byte[] salt = Decoders.BASE64.decode(saltedPassword.salt)
-        if (saltedPassword.password.startsWith("${PBKDF2_SCHEME}\$")) {
+        if (isPbkdf2(saltedPassword)) {
             return matchesPbkdf2(saltedPassword.password, salt, rawPassword)
         }
         String hashed = Encoders.BASE64.encode(sha512(salt, rawPassword))
@@ -56,6 +70,14 @@ class HashUtils {
 
     static boolean isExpired(Date dateExpired){
         dateExpired.before(new Date())
+    }
+
+    private static boolean isGeneratedSecret(String rawSecret) {
+        return rawSecret ==~ GENERATED_SECRET
+    }
+
+    private static boolean isPbkdf2(SaltedPassword saltedPassword) {
+        return saltedPassword.password.startsWith("${PBKDF2_SCHEME}\$")
     }
 
     private static boolean matchesPbkdf2(String encodedPassword, byte[] salt, String rawPassword) {
