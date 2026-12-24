@@ -100,7 +100,11 @@ class UserController {
     @Get(value = "/me", produces = MediaType.APPLICATION_JSON)
     @Secure(value = Roles.USER, permissions = Permissions.READ)
     User getCurrentUser(Authentication authentication) {
-        tenantAwareUserService.getCurrentUser(authentication)
+        User user = tenantAwareUserService.getCurrentUser(authentication)
+        if (!user) {
+            throw new HttpStatusException(HttpStatus.NOT_FOUND, "No user account for this identity")
+        }
+        return user
     }
 
     @Tag(name = "User Operations")

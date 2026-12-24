@@ -13,7 +13,9 @@ import com.trevorism.auth.model.Tenant
 import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.model.User
 import com.trevorism.data.Repository
+import com.trevorism.data.exception.DataOperationException
 import com.trevorism.data.model.filtering.SimpleFilter
+import com.trevorism.http.util.InvalidRequestException
 import com.trevorism.https.SecureHttpClient
 import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
@@ -657,6 +659,26 @@ class TenantAwareUserServiceTest {
         assert result.username == "alice"
         assert !result.password
         assert !result.salt
+    }
+
+    @Test
+    void testCurrentUserWithoutARecordIsNull() {
+        def service = buildServiceWith(repositoryWhoseGetFailsWith(404))
+
+        assert service.getCurrentUser(auth([Roles.USER], [id: "app", tenant: "t1"])) == null
+    }
+
+    @Test
+    void testCurrentUserRethrowsOtherDatastoreFailures() {
+        def service = buildServiceWith(repositoryWhoseGetFailsWith(500))
+
+        assertThrows(DataOperationException) { service.getCurrentUser(auth([Roles.USER], [id: "1", tenant: "t1"])) }
+    }
+
+    private static Repository<User> repositoryWhoseGetFailsWith(int statusCode) {
+        return [get: { String id ->
+            throw new DataOperationException("Unable to HTTP GET", new InvalidRequestException(new RuntimeException(), statusCode))
+        }] as Repository<User>
     }
 
     @Test

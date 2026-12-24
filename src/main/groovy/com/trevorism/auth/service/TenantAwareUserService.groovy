@@ -5,8 +5,10 @@ import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.*
 import com.trevorism.data.FastDatastoreRepository
 import com.trevorism.data.Repository
+import com.trevorism.data.exception.DataOperationException
 import com.trevorism.data.model.filtering.FilterConstants
 import com.trevorism.data.model.filtering.SimpleFilter
+import com.trevorism.http.util.InvalidRequestException
 import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import io.micronaut.security.authentication.Authentication
@@ -21,6 +23,7 @@ import java.time.temporal.ChronoUnit
 class TenantAwareUserService implements TenantUserService {
 
     private static final Logger log = LoggerFactory.getLogger(TenantAwareUserService)
+    private static final int NOT_FOUND = 404
 
     private static final List<String> SUPPORTED_PERMISSIONS = [Permissions.CREATE, Permissions.READ,
                                                                Permissions.UPDATE, Permissions.DELETE,
@@ -136,7 +139,19 @@ class TenantAwareUserService implements TenantUserService {
         String id = authentication.getAttributes().get("id")
         String tenant = authentication.getAttributes().get("tenant")
         Repository<User> repository = createUserRepository(tenant)
-        return cleanUser(repository.get(id))
+        try {
+            return cleanUser(repository.get(id))
+        } catch (DataOperationException e) {
+            if (isNotFound(e)) {
+                return null
+            }
+            throw e
+        }
+    }
+
+    private static boolean isNotFound(DataOperationException e) {
+        Throwable cause = e.cause
+        return cause instanceof InvalidRequestException && cause.statusCode == NOT_FOUND
     }
 
     @Override
