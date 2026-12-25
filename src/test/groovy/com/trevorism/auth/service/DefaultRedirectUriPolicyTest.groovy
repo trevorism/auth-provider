@@ -5,6 +5,11 @@ import com.trevorism.auth.model.App
 import com.trevorism.auth.model.Tenant
 import com.trevorism.data.Repository
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.function.Executable
+
+import java.time.Duration
+
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 
 class DefaultRedirectUriPolicyTest {
 
@@ -52,6 +57,34 @@ class DefaultRedirectUriPolicyTest {
         DefaultRedirectUriPolicy policy = createPolicy()
         assert !policy.isAllowed("https://evil.appspot.com/api/auth/callback")
         assert !policy.isAllowed("https://pr-1-dot-certs-dot-trevorism-evil.uc.r.appspot.com/api/auth/callback")
+    }
+
+    @Test
+    void testAppspotHostMatchingRunsInLinearTime() {
+        DefaultRedirectUriPolicy policy = createPolicy()
+        String separators = "a-dot-" * 40
+        assertTimeoutPreemptively(Duration.ofSeconds(2), {
+            assert !policy.isAllowed("https://${separators}a.appspot.co/api/auth/callback")
+            assert !policy.isAllowed("https://${separators}a.uc.r.appspot.com/api/auth/callback")
+        } as Executable)
+    }
+
+    @Test
+    void testOverlongAppspotHostRejected() {
+        DefaultRedirectUriPolicy policy = createPolicy()
+        String padding = "a" * DefaultRedirectUriPolicy.MAX_HOST_LENGTH
+        assert !policy.isAllowed("https://${padding}-dot-trevorism-auth.appspot.com/api/auth/callback")
+    }
+
+    @Test
+    void testAppspotProjectParsing() {
+        assert DefaultRedirectUriPolicy.appspotProject("trevorism-auth.appspot.com") == "trevorism-auth"
+        assert DefaultRedirectUriPolicy.appspotProject("login-dot-trevorism-auth.uc.r.appspot.com") == "trevorism-auth"
+        assert DefaultRedirectUriPolicy.appspotProject("pr-12-dot-certs-dot-trevorism-project.uc.r.appspot.com") == "trevorism-project"
+        assert DefaultRedirectUriPolicy.appspotProject("evil.com-dot-trevorism-auth.appspot.com") == null
+        assert DefaultRedirectUriPolicy.appspotProject("-dot-trevorism-auth.appspot.com") == null
+        assert DefaultRedirectUriPolicy.appspotProject("trevorism-auth.appspot.com.evil.net") == null
+        assert DefaultRedirectUriPolicy.appspotProject("trevorism-auth.uc.x.appspot.com") == null
     }
 
     @Test

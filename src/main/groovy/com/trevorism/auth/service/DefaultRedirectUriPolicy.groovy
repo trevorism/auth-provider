@@ -12,7 +12,6 @@ import org.slf4j.LoggerFactory
 
 import java.time.Duration
 import java.time.Instant
-import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 @jakarta.inject.Singleton
@@ -23,7 +22,12 @@ class DefaultRedirectUriPolicy implements RedirectUriPolicy {
     static final String CALLBACK_PATH = "/api/auth/callback"
     static final String PLATFORM_DOMAIN = "trevorism.com"
     static final List<String> LOCAL_HOSTS = ["localhost", "127.0.0.1"]
-    static final Pattern APPSPOT_HOST = Pattern.compile('^(?:[a-z0-9-]+-dot-)*(?<project>[a-z0-9-]+)(?:[.][a-z0-9]+[.]r)?[.]appspot[.]com$')
+    static final String APPSPOT_SUFFIX = ".appspot.com"
+    static final String REGIONAL_SUFFIX = ".r"
+    static final String SERVICE_SEPARATOR = "-dot-"
+    static final int MAX_HOST_LENGTH = 253
+    private static final Pattern HOST_LABEL = Pattern.compile('[a-z0-9-]+')
+    private static final Pattern REGION_LABEL = Pattern.compile('[a-z0-9]+')
     private static final Duration CACHE_DURATION = Duration.ofMinutes(5)
     private static final Duration FAILURE_RETRY_DURATION = Duration.ofSeconds(30)
 
@@ -98,11 +102,35 @@ class DefaultRedirectUriPolicy implements RedirectUriPolicy {
     }
 
     private boolean isKnownAppspotProject(String host) {
-        Matcher matcher = APPSPOT_HOST.matcher(host)
-        if (!matcher.matches()) {
-            return false
+        String project = appspotProject(host)
+        return project && configuration.gcpProjects.contains(project)
+    }
+
+    static String appspotProject(String host) {
+        if (!host || host.length() > MAX_HOST_LENGTH || !host.endsWith(APPSPOT_SUFFIX)) {
+            return null
         }
-        return configuration.gcpProjects.contains(matcher.group("project"))
+        String services = withoutRegion(host.substring(0, host.length() - APPSPOT_SUFFIX.length()))
+        if (services == null) {
+            return null
+        }
+        List<String> labels = services.split(SERVICE_SEPARATOR, -1) as List<String>
+        if (labels.any { !HOST_LABEL.matcher(it).matches() }) {
+            return null
+        }
+        return labels.last()
+    }
+
+    private static String withoutRegion(String labels) {
+        if (!labels.endsWith(REGIONAL_SUFFIX)) {
+            return labels
+        }
+        String withoutRegionalSuffix = labels.substring(0, labels.length() - REGIONAL_SUFFIX.length())
+        int regionStart = withoutRegionalSuffix.lastIndexOf('.')
+        if (regionStart < 0 || !REGION_LABEL.matcher(withoutRegionalSuffix.substring(regionStart + 1)).matches()) {
+            return null
+        }
+        return withoutRegionalSuffix.substring(0, regionStart)
     }
 
     private boolean isRegisteredReplyUrl(String redirectUri) {
