@@ -1,3 +1,10 @@
+## 5.3.1
+
+Type-check the classes that call jjwt at compile time, so a jjwt upgrade that removes or renames a method fails the
+build instead of failing at runtime. The OAuth providers' published keys are read through typed values, and new tests
+prove an id token signed by a published key is accepted and one signed by another key under the same key id is
+refused. No runtime change.
+
 ## 5.3.0
 
 Start from a JDK AOT cache trained at deploy time, so a cold instance loads and links its classes from the cache instead

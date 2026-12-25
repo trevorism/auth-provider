@@ -3,6 +3,7 @@ package com.trevorism.auth.service.oauth
 import com.trevorism.auth.errors.AuthException
 import com.trevorism.auth.model.Oauth2Tokens
 import com.trevorism.http.HttpClient
+import groovy.transform.TypeChecked
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
@@ -14,6 +15,7 @@ import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.spec.RSAPublicKeySpec
 
+@TypeChecked
 abstract class Oauth2ParserBase implements Oauth2Parser {
 
     private static final Logger log = LoggerFactory.getLogger(Oauth2ParserBase)
@@ -57,12 +59,12 @@ abstract class Oauth2ParserBase implements Oauth2Parser {
     }
 
     private PublicKey getPublicKeyFromJwks(String jwks, String kid) {
-        def json = objectMapper.readValue(jwks, Map)
-        def key = json.keys.find { it.kid == kid }
+        Map json = objectMapper.readValue(jwks, Map)
+        Map key = (json.keys as List<Map>).find { Map candidate -> candidate.kid == kid }
         if (!key) throw new IllegalArgumentException("Key with kid $kid not found")
 
-        def nBytes = decoder.decode(key.n)
-        def eBytes = decoder.decode(key.e)
+        byte[] nBytes = decoder.decode(key.n as String)
+        byte[] eBytes = decoder.decode(key.e as String)
         def spec = new RSAPublicKeySpec(new BigInteger(1, nBytes), new BigInteger(1, eBytes))
         return KeyFactory.getInstance("RSA").generatePublic(spec)
     }

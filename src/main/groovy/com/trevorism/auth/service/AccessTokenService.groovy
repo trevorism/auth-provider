@@ -10,6 +10,7 @@ import com.trevorism.auth.model.TokenRequest
 import com.trevorism.auth.signing.RefreshJws
 import com.trevorism.auth.signing.RefreshTokenMac
 import com.trevorism.auth.signing.SigningException
+import groovy.transform.TypeChecked
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.jsonwebtoken.Jwts
@@ -21,6 +22,7 @@ import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.time.Duration
 
+@TypeChecked
 @jakarta.inject.Singleton
 class AccessTokenService implements TokenService {
 

@@ -5,10 +5,12 @@ import com.trevorism.ClaimProperties
 import com.trevorism.auth.model.InternalTokenRequest
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
+import groovy.transform.TypeChecked
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.micronaut.security.authentication.Authentication
 
+@TypeChecked
 interface TokenService {
 
     Identity getValidatedIdentity(TokenRequest tokenRequest)
