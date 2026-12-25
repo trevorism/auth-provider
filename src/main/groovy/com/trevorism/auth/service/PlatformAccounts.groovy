@@ -11,4 +11,10 @@ class PlatformAccounts {
             throw new AuthException("Only platform administrators may manage platform accounts")
         }
     }
+
+    static void refuseAppCallers(Authentication caller) {
+        if (Roles.SYSTEM in caller.roles) {
+            throw new AuthException("Apps cannot read user accounts, only administrator users may do this.")
+        }
+    }
 }
