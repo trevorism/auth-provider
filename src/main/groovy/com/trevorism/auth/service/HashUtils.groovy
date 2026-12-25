@@ -1,6 +1,7 @@
 package com.trevorism.auth.service
 
 import com.trevorism.auth.model.SaltedPassword
+import groovy.transform.TypeChecked
 import io.jsonwebtoken.io.Decoders
 import io.jsonwebtoken.io.Encoders
 
@@ -11,6 +12,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.regex.Pattern
 
+@TypeChecked
 class HashUtils {
 
     private static final String HASHING_ALGORITHM = "SHA-512"

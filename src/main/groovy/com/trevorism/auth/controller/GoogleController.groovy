@@ -7,6 +7,7 @@ import com.trevorism.auth.service.TokenService
 import com.trevorism.auth.service.oauth.Oauth2Parser
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
+import groovy.transform.TypeChecked
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jws
 import io.micronaut.http.MediaType
@@ -20,6 +21,7 @@ import jakarta.inject.Named
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
+@TypeChecked
 @Controller("/google")
 class GoogleController {
 

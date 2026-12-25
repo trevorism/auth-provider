@@ -7,6 +7,7 @@ import com.trevorism.auth.model.HandoffResponse
 import com.trevorism.auth.model.HandoffTokens
 import com.trevorism.data.FastDatastoreRepository
 import com.trevorism.data.Repository
+import groovy.transform.TypeChecked
 import io.jsonwebtoken.Claims
 import io.micronaut.security.authentication.Authentication
 import jakarta.inject.Inject
@@ -19,6 +20,7 @@ import java.security.SecureRandom
 import java.time.Duration
 import java.time.Instant
 
+@TypeChecked
 @jakarta.inject.Singleton
 class DefaultHandoffService implements HandoffService {
 
