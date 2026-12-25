@@ -180,14 +180,35 @@ class UserControllerTest {
     }
 
     @Test
-    void testCallersThatCanListAccountsReadAnyAccount() {
-        [Roles.ADMIN, Roles.SYSTEM, Roles.TENANT_ADMIN].each { String role ->
+    void testAdministratorsReadAnyAccount() {
+        [Roles.ADMIN, Roles.TENANT_ADMIN].each { String role ->
             List<String> reads = []
 
             controllerThatReads(reads).getUser(43L, callerWithId(role, "42"))
 
             assert reads == ["43"]
         }
+    }
+
+    @Test
+    void testAppsCannotReadAnotherAccount() {
+        List<String> reads = []
+
+        assertThrows(AuthException) {
+            controllerThatReads(reads).getUser(43L, callerWithId(Roles.SYSTEM, "42"))
+        }
+        assert reads.isEmpty()
+    }
+
+    @Test
+    void testAppsCannotListAccounts() {
+        UserController controller = new UserController()
+        controller.passThruUserService = [listUsers: { -> [new User(id: "1")] }] as UserService
+
+        assertThrows(AuthException) {
+            controller.listUsers(callerWithId(Roles.SYSTEM, "42"))
+        }
+        assert controller.listUsers(callerWithId(Roles.TENANT_ADMIN, "42")).size() == 1
     }
 
     private static UserController controllerThatReads(List<String> reads) {
