@@ -4,8 +4,6 @@ micronaut:
   server:
     thread-selection: AUTO
     http-to-https-redirect: true
-    cors:
-      enabled: true
   security:
     enabled: true
     redirect:

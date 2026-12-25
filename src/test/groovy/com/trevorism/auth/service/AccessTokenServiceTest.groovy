@@ -161,6 +161,42 @@ class AccessTokenServiceTest {
     }
 
     @Test
+    void testRedeemThrowsWhenCredentialsChangedAfterTheTokenWasIssued() {
+        AccessTokenService accessTokenService = signingService()
+        Date changedLater = Date.from(Instant.now().plusSeconds(60))
+        accessTokenService.tenantUserService = [getIdentity: { TokenRequest req ->
+            new User(username: "testUsername", active: true, credentialsChangedAt: changedLater)
+        }] as TenantUserService
+
+        String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), null)
+        assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(refreshToken))
+    }
+
+    @Test
+    void testRedeemAllowsTokensIssuedAfterTheLastCredentialChange() {
+        AccessTokenService accessTokenService = signingService()
+        Date changedEarlier = Date.from(Instant.now().minusSeconds(3600))
+        accessTokenService.tenantUserService = [getIdentity: { TokenRequest req ->
+            new User(username: "testUsername", active: true, credentialsChangedAt: changedEarlier)
+        }] as TenantUserService
+
+        String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), null)
+        assert accessTokenService.redeemRefreshToken(refreshToken)
+    }
+
+    @Test
+    void testRedeemThrowsWhenIdentityExpired() {
+        AccessTokenService accessTokenService = signingService()
+        Date alreadyExpired = Date.from(Instant.now().minusSeconds(60))
+        accessTokenService.tenantUserService = [getIdentity: { TokenRequest req ->
+            new User(username: "testUsername", active: true, dateExpired: alreadyExpired)
+        }] as TenantUserService
+
+        String refreshToken = accessTokenService.issueRefreshToken(new User(username: "testUsername"), null)
+        assertThrows(AuthException, () -> accessTokenService.redeemRefreshToken(refreshToken))
+    }
+
+    @Test
     void testRedeemThrowsWhenIdentityInactive() {
         AccessTokenService accessTokenService = signingService()
         accessTokenService.tenantUserService = [getIdentity: {TokenRequest req -> new User(username: "testUsername", active: false) }] as TenantUserService

@@ -67,6 +67,7 @@ class TenantAwareUserService implements TenantUserService {
         String newPassword = HashUtils.generateRawSecret()
         user.password = newPassword
         user = setPasswordAndSalt(user)
+        user.credentialsChangedAt = new Date()
         user.dateExpired = Date.from(Instant.now().plus(1, ChronoUnit.DAYS))
         User updatedUser = repository.update(user.id, user)
 
@@ -167,6 +168,7 @@ class TenantAwareUserService implements TenantUserService {
         }
         user.password = changePasswordRequest.desiredPassword
         user = setPasswordAndSalt(user)
+        user.credentialsChangedAt = new Date()
         user.dateExpired = Date.from(Instant.now().plus(365, ChronoUnit.DAYS))
 
         User updatedUser = repository.update(user.id, user)

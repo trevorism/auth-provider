@@ -732,6 +732,29 @@ class TenantAwareUserServiceTest {
     }
 
     @Test
+    void testChangePasswordStampsCredentialsChangedAt() {
+        Map persisted = [:]
+        Date beforeChange = Date.from(Instant.now().minusSeconds(1))
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted))
+
+        assert service.changePassword(new ChangePasswordRequest(username: "alice", currentPassword: "secret1",
+                desiredPassword: "secret2", tenantGuid: "t1"))
+
+        assert persisted.updated.credentialsChangedAt.after(beforeChange)
+    }
+
+    @Test
+    void testForgotPasswordStampsCredentialsChangedAt() {
+        Map persisted = [:]
+        Date beforeReset = Date.from(Instant.now().minusSeconds(1))
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted), new RecordingEmailer())
+
+        service.forgotPassword(new ForgotPasswordRequest(username: "alice", tenantGuid: "t1"))
+
+        assert persisted.updated.credentialsChangedAt.after(beforeReset)
+    }
+
+    @Test
     void testGetIdentityReturnsTheMatchingUser() {
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]))
 
@@ -843,7 +866,8 @@ class TenantAwareUserServiceTest {
     private static Map snapshot(User user) {
         return [id: user.id, username: user.username, email: user.email, password: user.password,
                 salt: user.salt, permissions: user.permissions, active: user.active, admin: user.admin,
-                dateCreated: user.dateCreated, dateExpired: user.dateExpired]
+                dateCreated: user.dateCreated, dateExpired: user.dateExpired,
+                credentialsChangedAt: user.credentialsChangedAt]
     }
 
     private static User userWithPassword(String username, String rawPassword, Map overrides = [:]) {

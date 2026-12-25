@@ -21,6 +21,7 @@ class User implements Identity{
 
     Date dateCreated
     Date dateExpired
+    Date credentialsChangedAt
 
     @Override
     String getIdentifer() {
