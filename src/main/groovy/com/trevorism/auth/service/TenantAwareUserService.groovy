@@ -35,6 +35,9 @@ class TenantAwareUserService implements TenantUserService {
     @Inject
     TenantTokenSecureHttpClientProvider generateTokenSecureHttpClientProvider
 
+    @Inject
+    ProvisioningConfiguration provisioningConfiguration
+
     @Override
     User registerUser(RegistrationRequest request, Authentication authentication) {
         if (request?.tenantGuid && !tenantExists(request.tenantGuid)) {
@@ -64,6 +67,7 @@ class TenantAwareUserService implements TenantUserService {
         String newPassword = HashUtils.generateRawSecret()
         user.password = newPassword
         user = setPasswordAndSalt(user)
+        user.credentialsChangedAt = new Date()
         user.dateExpired = Date.from(Instant.now().plus(1, ChronoUnit.DAYS))
         User updatedUser = repository.update(user.id, user)
 
@@ -164,6 +168,7 @@ class TenantAwareUserService implements TenantUserService {
         }
         user.password = changePasswordRequest.desiredPassword
         user = setPasswordAndSalt(user)
+        user.credentialsChangedAt = new Date()
         user.dateExpired = Date.from(Instant.now().plus(365, ChronoUnit.DAYS))
 
         User updatedUser = repository.update(user.id, user)
@@ -247,9 +252,9 @@ class TenantAwareUserService implements TenantUserService {
         }
     }
 
-    private static void validateActivationRequest(Authentication authentication, ActivationRequest activationRequest) {
+    private void validateActivationRequest(Authentication authentication, ActivationRequest activationRequest) {
         String role = authentication.getRoles().first().toString()
-        if (activationRequest.isAdmin && !isAuthorizedToGrantAdmin(role, activationRequest.tenantGuid)) {
+        if (activationRequest.isAdmin && !isAuthorizedToGrantAdmin(authentication, role, activationRequest.tenantGuid)) {
             throw new AuthException("User is not authorized to activate an admin user")
         }
         String tenant = authentication.getAttributes().get("tenant")
@@ -259,11 +264,18 @@ class TenantAwareUserService implements TenantUserService {
         PlatformAccounts.requireAdministrator(authentication, activationRequest.tenantGuid)
     }
 
-    private static boolean isAuthorizedToGrantAdmin(String role, String tenantGuid) {
+    private boolean isAuthorizedToGrantAdmin(Authentication authentication, String role, String tenantGuid) {
         if (role == Roles.ADMIN) {
             return true
         }
-        return role == Roles.SYSTEM && tenantGuid
+        if (role != Roles.SYSTEM || !tenantGuid) {
+            return false
+        }
+        if (!provisioningConfiguration.tenantAdminGrantors.contains(authentication.name)) {
+            log.warn("Refused a tenant admin grant in ${tenantGuid} to app ${authentication.name}: it does not provision tenants")
+            return false
+        }
+        return true
     }
 
     private static boolean validatePasswordsMatch(User user, String password) {

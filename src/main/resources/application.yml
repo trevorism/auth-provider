@@ -4,8 +4,6 @@ micronaut:
   server:
     thread-selection: AUTO
     http-to-https-redirect: true
-    cors:
-      enabled: true
   security:
     enabled: true
     redirect:
@@ -23,6 +21,9 @@ netty:
     allocator:
       max-order: 3
 trevorism:
+  provisioning:
+    tenant-admin-grantors:
+      - ade79623-4f0d-46f1-990d-5df522e27800
   handoff:
     code-lifetime-seconds: 60
     tenant-domains:

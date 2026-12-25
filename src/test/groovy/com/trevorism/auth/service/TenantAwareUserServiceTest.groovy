@@ -109,15 +109,42 @@ class TenantAwareUserServiceTest {
     }
 
     @Test
-    void testActivateUserSystemCanGrantTenantAdmin() {
+    void testActivateUserProvisioningAppCanGrantTenantAdmin() {
         Map persisted = [:]
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1", [active: false])], persisted))
+        service.provisioningConfiguration = new ProvisioningConfiguration(tenantAdminGrantors: ["tenant-service"])
 
         assert service.activateUser(new ActivationRequest(username: "alice", tenantGuid: "t1", isAdmin: true),
-                auth([Roles.SYSTEM], [:]))
+                auth([Roles.SYSTEM], [:], "tenant-service"))
 
         assert persisted.updated.active
         assert persisted.updated.admin
+    }
+
+    @Test
+    void testActivateUserOtherAppCannotGrantTenantAdmin() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1", [active: false])], persisted))
+        service.provisioningConfiguration = new ProvisioningConfiguration(tenantAdminGrantors: ["tenant-service"])
+
+        assertThrows(AuthException) {
+            service.activateUser(new ActivationRequest(username: "alice", tenantGuid: "t1", isAdmin: true),
+                    auth([Roles.SYSTEM], [:], "some-other-app"))
+        }
+        assert !persisted.updated
+    }
+
+    @Test
+    void testActivateUserOtherAppStillActivatesWithoutAdmin() {
+        Map persisted = [:]
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1", [active: false])], persisted))
+        service.provisioningConfiguration = new ProvisioningConfiguration(tenantAdminGrantors: ["tenant-service"])
+
+        assert service.activateUser(new ActivationRequest(username: "alice", tenantGuid: "t1"),
+                auth([Roles.SYSTEM], [:], "some-other-app"))
+
+        assert persisted.updated.active
+        assert !persisted.updated.admin
     }
 
     @Test
@@ -705,6 +732,29 @@ class TenantAwareUserServiceTest {
     }
 
     @Test
+    void testChangePasswordStampsCredentialsChangedAt() {
+        Map persisted = [:]
+        Date beforeChange = Date.from(Instant.now().minusSeconds(1))
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted))
+
+        assert service.changePassword(new ChangePasswordRequest(username: "alice", currentPassword: "secret1",
+                desiredPassword: "secret2", tenantGuid: "t1"))
+
+        assert persisted.updated.credentialsChangedAt.after(beforeChange)
+    }
+
+    @Test
+    void testForgotPasswordStampsCredentialsChangedAt() {
+        Map persisted = [:]
+        Date beforeReset = Date.from(Instant.now().minusSeconds(1))
+        def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")], persisted), new RecordingEmailer())
+
+        service.forgotPassword(new ForgotPasswordRequest(username: "alice", tenantGuid: "t1"))
+
+        assert persisted.updated.credentialsChangedAt.after(beforeReset)
+    }
+
+    @Test
     void testGetIdentityReturnsTheMatchingUser() {
         def service = buildServiceWith(repositoryOf([userWithPassword("alice", "secret1")]))
 
@@ -816,7 +866,8 @@ class TenantAwareUserServiceTest {
     private static Map snapshot(User user) {
         return [id: user.id, username: user.username, email: user.email, password: user.password,
                 salt: user.salt, permissions: user.permissions, active: user.active, admin: user.admin,
-                dateCreated: user.dateCreated, dateExpired: user.dateExpired]
+                dateCreated: user.dateCreated, dateExpired: user.dateExpired,
+                credentialsChangedAt: user.credentialsChangedAt]
     }
 
     private static User userWithPassword(String username, String rawPassword, Map overrides = [:]) {
@@ -828,8 +879,8 @@ class TenantAwareUserServiceTest {
         return user
     }
 
-    private static Authentication auth(List<String> roles, Map<String, Object> attributes) {
-        [getRoles: { roles }, getAttributes: { attributes }] as Authentication
+    private static Authentication auth(List<String> roles, Map<String, Object> attributes, String name = null) {
+        [getRoles: { roles }, getAttributes: { attributes }, getName: { name }] as Authentication
     }
 
     private static class RecordingEmailer extends Emailer {

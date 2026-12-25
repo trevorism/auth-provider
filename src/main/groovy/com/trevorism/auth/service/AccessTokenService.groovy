@@ -7,6 +7,7 @@ import com.trevorism.auth.model.App
 import com.trevorism.auth.model.Identity
 import com.trevorism.auth.model.SupportedOauth2Provider
 import com.trevorism.auth.model.TokenRequest
+import com.trevorism.auth.model.User
 import com.trevorism.auth.signing.RefreshJws
 import com.trevorism.auth.signing.RefreshTokenMac
 import com.trevorism.auth.signing.SigningException
@@ -143,6 +144,17 @@ class AccessTokenService implements TokenService {
         return claims
     }
 
+    static boolean predatesCredentials(Claims claims, Identity identity) {
+        if (!(identity instanceof User)) {
+            return false
+        }
+        Date credentialsChangedAt = (identity as User).credentialsChangedAt
+        if (!credentialsChangedAt || !claims.issuedAt) {
+            return false
+        }
+        return claims.issuedAt.toInstant().isBefore(credentialsChangedAt.toInstant())
+    }
+
     static boolean outlivesRefreshLifetime(Claims claims) {
         if (!claims.issuedAt || !claims.expiration) {
             return true
@@ -173,6 +185,15 @@ class AccessTokenService implements TokenService {
 
         if (!identity.active) {
             throw new AuthException("Identity is not active for refresh token")
+        }
+
+        if (identity.dateExpired && HashUtils.isExpired(identity.dateExpired)) {
+            throw new AuthException("Identity is expired for refresh token")
+        }
+
+        if (predatesCredentials(claims, identity)) {
+            log.warn("Refused to redeem a refresh token for ${dbId}: it was issued before the credentials changed")
+            throw new AuthException("Invalid or expired refresh token")
         }
 
         return issueToken(identity, targetAudience)
