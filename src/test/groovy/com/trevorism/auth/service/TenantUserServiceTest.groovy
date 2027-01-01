@@ -2,8 +2,12 @@ package com.trevorism.auth.service
 
 import com.trevorism.auth.bean.TenantTokenSecureHttpClientProvider
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.errors.CredentialStoreException
 import com.trevorism.auth.model.RegistrationRequest
 import com.trevorism.auth.model.TokenRequest
+import com.trevorism.auth.model.User
+import com.trevorism.data.Repository
+import com.trevorism.data.model.filtering.SimpleFilter
 import com.trevorism.https.SecureHttpClient
 import org.junit.jupiter.api.Test
 
@@ -28,10 +32,7 @@ class TenantUserServiceTest {
 
     @Test
     void testValidateCredentials() {
-        TenantUserService service = new TenantAwareUserService()
-        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider
-        def repository = new DefaultUserCredentialServiceTest.TestUserRepository()
-        service.metaClass.getUserByUsername = { repo, x -> repository.list()[0] }
+        TenantUserService service = serviceReading(new DefaultUserCredentialServiceTest.TestUserRepository())
 
         assert !service.authenticate(new TokenRequest(id: "test", password: "123"))
     }
@@ -39,10 +40,7 @@ class TenantUserServiceTest {
 
     @Test
     void testValidateCredentials_InvalidPassword() {
-        TenantUserService service = new TenantAwareUserService()
-        service.generateTokenSecureHttpClientProvider = [getSecureHttpClient: { x -> {} as SecureHttpClient }] as TenantTokenSecureHttpClientProvider
-        def repository = new DefaultUserCredentialServiceTest.TestUserRepository()
-        service.metaClass.getUserByUsername = { repo, x -> repository.list()[0] }
+        TenantUserService service = serviceReading(new DefaultUserCredentialServiceTest.TestUserRepository())
 
         assert !service.authenticate(new TokenRequest(id: "test", password: "failPass"))
     }
@@ -51,6 +49,28 @@ class TenantUserServiceTest {
     void testValidateCredentials_MissingValues() {
         TenantUserService service = new TenantAwareUserService()
         assert !service.authenticate(new TokenRequest())
+    }
+
+    @Test
+    void testValidateCredentialsSurfacesAnUnreadableCredentialStore() {
+        TenantUserService service = serviceReading(
+                [filter: { SimpleFilter f -> throw new IllegalStateException("datastore down") }] as Repository<User>)
+
+        assertThrows(CredentialStoreException) {
+            service.authenticate(new TokenRequest(id: "test", password: "123"))
+        }
+    }
+
+    private static TenantAwareUserService serviceReading(Repository<User> repository) {
+        TenantAwareUserService service = new TenantAwareUserService() {
+            @Override
+            protected Repository<User> createUserRepository(String tenantGuid) {
+                return repository
+            }
+        }
+        service.generateTokenSecureHttpClientProvider =
+                { String tenantId -> {} as SecureHttpClient } as TenantTokenSecureHttpClientProvider
+        return service
     }
 
 }

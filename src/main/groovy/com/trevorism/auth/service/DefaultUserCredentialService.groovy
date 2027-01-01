@@ -1,5 +1,6 @@
 package com.trevorism.auth.service
 
+import com.trevorism.auth.errors.CredentialStoreException
 import com.trevorism.auth.model.*
 import com.trevorism.data.FastDatastoreRepository
 import com.trevorism.data.Repository
@@ -50,7 +51,7 @@ class DefaultUserCredentialService implements UserService {
             return repository.filter(new SimpleFilter("username", FilterConstants.OPERATOR_EQUAL, username.toLowerCase()))[0]
         } catch (Exception e) {
             log.error("Unable to retrieve user credentials from database for user: ${username} with message: ${e.message}")
-            return null
+            throw new CredentialStoreException("Unable to read user credentials", e)
         }
     }
 

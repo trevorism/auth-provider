@@ -2,6 +2,7 @@ package com.trevorism.auth.service
 
 import com.trevorism.auth.bean.TenantTokenSecureHttpClientProvider
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.errors.CredentialStoreException
 import com.trevorism.auth.model.*
 import com.trevorism.data.FastDatastoreRepository
 import com.trevorism.data.Repository
@@ -248,7 +249,7 @@ class TenantAwareUserService implements TenantUserService {
             return matches?.size() == 1 ? matches[0] : null
         } catch (Exception e) {
             log.error("Unable to look up a user by email in tenant ${tenantGuid}: ${e.message}")
-            return null
+            throw new CredentialStoreException("Unable to read user credentials", e)
         }
     }
 
@@ -331,7 +332,7 @@ class TenantAwareUserService implements TenantUserService {
             return repository.filter(new SimpleFilter("username", FilterConstants.OPERATOR_EQUAL, username.toLowerCase()))[0]
         } catch (Exception e) {
             log.error("Unable to retrieve user credentials from database for user: ${username} with message: ${e.message}")
-            return null
+            throw new CredentialStoreException("Unable to read user credentials", e)
         }
     }
 

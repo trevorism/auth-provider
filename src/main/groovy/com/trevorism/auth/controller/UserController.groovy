@@ -1,6 +1,7 @@
 package com.trevorism.auth.controller
 
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.errors.CredentialStoreException
 import com.trevorism.auth.model.*
 import com.trevorism.auth.service.PlatformAccounts
 import com.trevorism.auth.service.TenantAwareUserService
@@ -80,6 +81,8 @@ class UserController {
         }
         try {
             tenantAwareUserService.forgotPassword(forgotPasswordRequest)
+        } catch (CredentialStoreException e) {
+            throw e
         } catch (Exception ignored) {
             return false
         }
@@ -92,6 +95,8 @@ class UserController {
     boolean changePassword(@Body ChangePasswordRequest changePasswordRequest) {
         try {
             return tenantAwareUserService.changePassword(changePasswordRequest)
+        } catch (CredentialStoreException e) {
+            throw e
         } catch (Exception ignored) {
             return false
         }
