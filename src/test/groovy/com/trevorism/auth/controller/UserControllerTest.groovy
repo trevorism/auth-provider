@@ -1,6 +1,7 @@
 package com.trevorism.auth.controller
 
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.errors.CredentialStoreException
 import com.trevorism.auth.model.ChangePasswordRequest
 import com.trevorism.auth.model.ForgotPasswordRequest
 import com.trevorism.auth.model.RegistrationRequest
@@ -45,6 +46,32 @@ class UserControllerTest {
         }
 
         assert !controller.changePassword(new ChangePasswordRequest(username: "alice"))
+    }
+
+    @Test
+    void testChangePasswordSurfacesAnUnreadableCredentialStore() {
+        UserController controller = controllerThatChangesPasswords { ChangePasswordRequest request ->
+            throw new CredentialStoreException("Unable to read user credentials")
+        }
+
+        assertThrows(CredentialStoreException) {
+            controller.changePassword(new ChangePasswordRequest(username: "alice"))
+        }
+    }
+
+    @Test
+    void testResetPasswordSurfacesAnUnreadableCredentialStore() {
+        UserController controller = new UserController()
+        controller.tenantAwareUserService = new TenantAwareUserService() {
+            @Override
+            User forgotPassword(ForgotPasswordRequest forgotPasswordRequest) {
+                throw new CredentialStoreException("Unable to read user credentials")
+            }
+        }
+
+        assertThrows(CredentialStoreException) {
+            controller.resetPassword(new ForgotPasswordRequest(username: "alice", tenantGuid: "t1"), callerInTenant("t1"))
+        }
     }
 
     @Test

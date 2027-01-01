@@ -3,6 +3,7 @@ package com.trevorism.auth.service
 import com.trevorism.EmailClient
 import com.trevorism.auth.bean.TenantTokenSecureHttpClientProvider
 import com.trevorism.auth.errors.AuthException
+import com.trevorism.auth.errors.CredentialStoreException
 import com.trevorism.auth.model.ActivationRequest
 import com.trevorism.auth.model.ChangePasswordRequest
 import com.trevorism.auth.model.ForgotPasswordRequest
@@ -44,6 +45,14 @@ class TenantAwareUserServiceTest {
     void testGetIdentityByEmailWithoutMatchReturnsNull() {
         def service = buildServiceWith(repositoryOf([new User(username: "bob", email: "bob@trevorism.com")]))
         assert !service.getIdentityByEmail("t1", "alice@trevorism.com")
+    }
+
+    @Test
+    void testGetIdentityByEmailSurfacesAnUnreadableCredentialStore() {
+        def service = buildServiceWith(
+                [filter: { SimpleFilter f -> throw new IllegalStateException("datastore down") }] as Repository<User>)
+
+        assertThrows(CredentialStoreException) { service.getIdentityByEmail("t1", "alice@trevorism.com") }
     }
 
     @Test

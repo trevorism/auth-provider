@@ -1,5 +1,6 @@
 package com.trevorism.auth.service
 
+import com.trevorism.auth.errors.CredentialStoreException
 import com.trevorism.auth.model.*
 import com.trevorism.data.Repository
 import com.trevorism.data.model.filtering.ComplexFilter
@@ -14,6 +15,8 @@ import io.micronaut.security.utils.SecurityService
 import org.junit.jupiter.api.Test
 
 import java.time.Instant
+
+import static org.junit.jupiter.api.Assertions.assertThrows
 
 class DefaultUserCredentialServiceTest {
 
@@ -46,6 +49,14 @@ class DefaultUserCredentialServiceTest {
         service.repository = new TestUserRepository()
         assert service.getIdentity("test")
         assert !service.getIdentity("notThere")
+    }
+
+    @Test
+    void testGetIdentitySurfacesAnUnreadableCredentialStore() {
+        UserService service = new DefaultUserCredentialService(recordingProvider(), callerIn(null))
+        service.repository = [filter: { SimpleFilter f -> throw new IllegalStateException("datastore down") }] as Repository<User>
+
+        assertThrows(CredentialStoreException) { service.getIdentity("test") }
     }
 
     class TestUserRepository implements Repository<User> {
